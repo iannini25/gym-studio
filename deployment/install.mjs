@@ -8,7 +8,14 @@ import { stdin, stdout } from 'node:process';
 
 const deploymentDirectory = path.dirname(fileURLToPath(import.meta.url));
 const envPath = path.join(deploymentDirectory, '.env');
+const envExamplePath = path.join(deploymentDirectory, '.env.example');
 const composePath = path.join(deploymentDirectory, 'compose.yaml');
+const airgapInstall = process.argv.includes('--airgap');
+
+async function defaultAppVersion() {
+  const envExample = await readFile(envExamplePath, 'utf8');
+  return envExample.match(/^APP_VERSION=(.+)$/m)?.[1]?.trim() || '1.0.0';
+}
 
 function runDocker(args) {
   const result = spawnSync('docker', args, { cwd: deploymentDirectory, stdio: 'inherit', shell: process.platform === 'win32' });
@@ -79,7 +86,7 @@ async function setupEnvironment() {
       `ADMIN_PASSWORD=${password}`,
       `UI_ORIGINS=${origin.origin}`,
       'HTTP_PORT=8080',
-      'APP_VERSION=1.0.0',
+      `APP_VERSION=${process.env.APP_VERSION || await defaultAppVersion()}`,
       `APP_UID=${appUid}`,
       `APP_GID=${appGid}`,
       `LICENSE_PUBLIC_KEY=${publicKey}`,
@@ -102,14 +109,18 @@ async function main() {
     runDocker(['compose', 'version']);
     runDocker(['info']);
   } else {
-    console.log('Usage: node deployment/install.mjs');
+    console.log('Usage: node deployment/install.mjs [--airgap]');
     console.log('Creates deployment/.env once and starts the Docker Compose deployment.');
+    console.log('--airgap skips image builds; load and verify the signed image bundle first.');
     return;
   }
 
   const credentials = await setupEnvironment();
   await access(composePath);
-  runDocker(['compose', '-f', 'compose.yaml', 'up', '--build', '-d']);
+  const startArgs = ['compose', '-f', 'compose.yaml', 'up'];
+  if (!airgapInstall) startArgs.push('--build');
+  startArgs.push('-d');
+  runDocker(startArgs);
 
   if (credentials) {
     if (!credentials.publicKeyConfigured) {

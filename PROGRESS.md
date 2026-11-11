@@ -6,7 +6,7 @@ Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./p
 
 Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. There is no test runner; use isolated API smoke tests (temp `DATA_DIR`, `PORT=5150`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`).
 
-Last updated: 2026-10-13 (manual orientation request/confirmation workflow added; Phase 6 productization exit criteria remain outstanding)
+Last updated: 2026-11-11 (off-host backup automation and signed air-gapped image bundles added; Phase 6 exit criteria remain outstanding)
 
 ## Decisions made
 
@@ -28,7 +28,7 @@ Last updated: 2026-10-13 (manual orientation request/confirmation workflow added
 | 3 | Studio offerings, scheduling and retail | Done: waitlist enrollment, capacity promotion, and class scheduling affordances shipped |
 | 4 | Facility maintenance and IoT | Done: asset registry and maintenance ticket workflow shipped in the operating dashboard |
 | 5 | Cross-gym network and perks | Done: partner-network, loyalty passport, and merchant-perk marketplace surfaced in the studio detail experience |
-| 6 | Productization and customer-deployed readiness | In progress: Compose install, signed offline license import/enforcement, backup/restore and update helpers, export, and diagnostics added; external deployment validation and several productization epics remain |
+| 6 | Productization and customer-deployed readiness | In progress: Compose install, offline license enforcement, scheduled off-host backup helper, signed air-gapped image bundles, export, and diagnostics added; infrastructure templates and external validation remain |
 | 7 | Payment processing and automated billing (final phase) | Deferred: provider selection, credentials, and PCI/compliance readiness are not yet defined |
 
 ## Done
@@ -38,24 +38,22 @@ Last updated: 2026-10-13 (manual orientation request/confirmation workflow added
 - Phase 3 (initial rollout): class waitlist registration, automatic waitlist promotion on cancellations, and UI affordances for full-class enrollment.
 - Phase 4 (initial rollout): facility asset registry, maintenance ticket triage, and operations dashboard summary for asset health and outage tracking.
 - Phase 5 (initial rollout): cross-gym partner network, loyalty passport data, and local merchant-perk marketplace surfaced in the studio detail experience.
-- Phase 6 (initial rollout): single-host Docker Compose API/UI images with a prompted first-run installer and initial-admin bootstrap; Ed25519 offline-signed license generation/import and local signature verification; expired/unlicensed admin write restrictions with explicit access/check-in/facility/renewal exceptions; API feature checks for class booking, branding changes, and network-data edits; serialized member-cap reservations for new enrollment, seed-reset cap validation, and a studio-cap check before studio insertion; admin license status banner; hash-verified NeDB backup/restore and semantic-version image rebuild/rollback helpers; admin data export and sanitized runtime diagnostics; and a deployment runbook documenting limits and setup.
+- Phase 6 (initial rollout): single-host Docker Compose API/UI images with a prompted first-run installer and initial-admin bootstrap; Ed25519 offline-signed license generation/import and local signature verification; expired/unlicensed admin write restrictions with explicit access/check-in/facility/renewal exceptions; API feature checks for class booking, branding changes, and network-data edits; serialized member-cap reservations for new enrollment, seed-reset cap validation, and a studio-cap check before studio insertion; admin license status banner; hash-verified NeDB backup/restore and semantic-version image rebuild/rollback helpers; admin data export and sanitized runtime diagnostics; automated host-scheduled off-host backup helper with checksum revalidation and retention; signed Ed25519 offline image bundle export/import and no-build air-gapped installation mode; and a deployment runbook documenting limits and setup.
 - Branding: public `GET /api/branding`, admin-only validated `PUT /api/branding`, Branding panel on the admin dashboard, UI-wide name/logo/color/currency formatting, currency-aware contract text, neutral sample branding defaults in API/UI/seed data, and saved dark/light theme plus font-family selection.
 - Orientation scheduling: members can submit one preferred date/time request at a time, view request history, and cancel pending requests; admin/staff can review, confirm, or decline requests. This is manual confirmation only—no calendar booking or outbound messaging is connected.
 
 ## Known gaps and next steps
 
-1. Phase 6 feature enforcement covers only current class-booking, branding, and network-data write surfaces; there is no UI-wide feature gate, no current API surface for `advanced-admin`/`support-portal`, and safety/maintenance workflows remain intentionally available. Member enrollment and seed-reset caps are enforced; studio caps are only checked when inserting the single studio record supported by the current data model. Mail/SMS/domain metadata is not wired to DNS or a delivery provider.
-2. Phase 6 still lacks Helm, Terraform, air-gapped image distribution, release registry/provenance and LTS policy, scheduled off-host backup, diagnostics log bundling, and formal support SLAs. The update helper rebuilds a checked-out source tree rather than consuming vendor-signed release artifacts.
-3. Phase 6 exit criteria remain open: Docker build/Compose clean-room validation, independent customer installation within two business days, independent rollback drill, sales-trial sign-off, and production sizing/DR exercises. Docker is unavailable in the current implementation environment; the Compose images were not built here.
+1. Phase 6 feature enforcement covers only current class-booking, branding, and network-data write surfaces; there is no UI-wide feature gate, no current API surface for `advanced-admin`/`support-portal`, and safety/maintenance workflows remain intentionally available. Member enrollment and seed-reset caps are enforced; studio caps are only checked when inserting the single studio record supported by the current data model. Mail/SMS delivery is not integrated; custom domains require customer-managed DNS and reverse-proxy configuration.
+2. Phase 6 still lacks Helm, Terraform, tested multi-tier production sizing, release registry/provenance attestations, an approved LTS policy, sanitized log bundling, and formal support SLAs. Signed air-gapped bundles are implemented but untested on an offline host. The update helper still rebuilds a checked-out source tree rather than applying a signed release bundle.
+3. Phase 6 exit criteria remain open: Docker build/Compose clean-room validation, independent customer installation within two business days, independent rollback drill, sales-trial sign-off, and production sizing/DR exercises. Docker is unavailable in the current implementation environment; the Compose images and air-gapped workflow could not be exercised here.
 4. Phase 7 payment work: processor selection and tokenization, recurring charges, proration, smart payment dunning/retries, payment reconciliation, wallet-pass synchronization, and payment/settlement-dependent retail, network, family, and corporate workflows.
 5. Wallet pass issuance remains unimplemented; the current access pass is a 30-second, single-use in-app QR. Apple/Google wallet implementation needs platform signing credentials and decisions about rotating barcodes, revocation, and offline access. Freeze-end reminders are displayed in-app; outbound email/SMS and the day-1/day-7/day-30 welcome journey need a selected delivery provider, credentials, and consent policy. Orientation requests are collected and manually confirmed in-app, but automated calendar booking and trainer-intro scheduling are not implemented. Government-ID/selfie verification and legal review of the waiver remain open; KYC and waiver approval require external provider/legal decisions.
 6. Currency changes formatting only and does not convert prices. Generic fallback branding affects new/default installations and seed resets; it does not overwrite branding or studio records already persisted in a customer database.
 
-## Scope note (2026-10-13)
+## Scope note (2026-11-11)
 
-- The current follow-up request excludes payment, billing, authentication/authorization, and deployment readiness. The listed Phase 6 rollout/distribution gaps remain tracked but are not being implemented under that scope.
-- Non-payment product work completed in this session: customer-neutral sample studio defaults; configurable dark/light theme and font-family selection; member-submitted orientation preferences with manual staff confirmation.
-- Still actionable without excluded scope: the non-messaging remainder of the welcome journey, broader non-payment PRD gaps, and integration-neutral notification workflow design. Provider- or legal-dependent work (wallet issuance, outbound delivery, KYC, waiver approval) remains blocked pending credentials, platform/legal decisions, or review.
+- This session was explicitly scoped to remaining Phase 6 productization work, excluding payment, billing, and authentication changes. Added the off-host backup runner and signed offline image bundle workflow. Infrastructure templates, commercial policy decisions, and customer-side acceptance drills remain open rather than being represented as complete without the required platform or customer environment.
 
 ## Housekeeping
 
