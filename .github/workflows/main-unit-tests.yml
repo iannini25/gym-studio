@@ -1,0 +1,41 @@
+# Stage 2 of the pipeline. Runs after "Build" completes for a push to main (that is, after a merge),
+# on the same commit. If the build failed, this run fails without testing, so later stages stay off.
+# On success, "Smoke and regression" (smoke-regression.yml) starts.
+name: Main unit tests
+
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-gate:
+    name: Build passed
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the Build result
+        env:
+          EVENT: ${{ github.event_name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          BUILD_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "Started manually; testing the latest commit on ${GITHUB_REF_NAME}."
+          elif [ "$CONCLUSION" != "success" ]; then
+            echo "::error::Build concluded '$CONCLUSION', so the unit tests were not run. See $BUILD_URL"
+            echo "Build concluded **$CONCLUSION**; unit tests were not run. [Build run]($BUILD_URL)" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          else
+            echo "Build passed: $BUILD_URL"
+          fi
+
+  tests:
+    needs: build-gate
+    uses: ./.github/workflows/unit-tests.yml
+    with:
+      ref: ${{ github.event.workflow_run.head_sha || github.sha }}

@@ -1,0 +1,59 @@
+# Shared definition of the unit test job, called by "PR unit tests" and "Main unit tests".
+# Runs every API test (integration + unit) under the 100% coverage gate (api/.c8rc.json), and
+# publishes the results and coverage to the job summary and as artifacts.
+name: Unit tests (shared)
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test. Empty means the commit that triggered the caller.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install API dependencies
+        run: npm ci --prefix api
+
+      - name: Run API tests with the 100% coverage gate
+        working-directory: api
+        # default: readable log; github-actions: failure annotations; json: input for the summary.
+        run: >-
+          npm run test:coverage --
+          --reporter=default --reporter=github-actions --reporter=json
+          --outputFile.json=test-results/results.json
+
+      - name: Publish test results and coverage to the summary
+        if: ${{ always() }}
+        working-directory: api
+        run: node scripts/ci-summary.mjs test-results/results.json coverage/coverage-summary.json
+
+      - name: Upload test results and coverage report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: api-test-results
+          path: |
+            api/test-results/
+            api/coverage/
+            !api/coverage/tmp/
+          if-no-files-found: ignore
+          retention-days: 14

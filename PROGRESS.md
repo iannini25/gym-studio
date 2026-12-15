@@ -4,12 +4,13 @@ Update this file at the end of every working session. A new session should read 
 
 Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./product%20requirement/07_iterative_implementation_roadmap.md)
 
-Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration + unit tests in `api/test/`, 100% coverage gate) and `npm run typecheck:test --prefix api`. CI: `.github/workflows/ci.yml`.
+Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration + unit tests in `api/test/`, 100% coverage gate) and `npm run typecheck:test --prefix api`. CI pipeline: `.github/workflows/` (see "CI pipeline" in `CLAUDE.md`).
 
-Last updated: 2026-12-14 (API test coverage brought to 100% and enforced in CI; coverage rule added to CLAUDE.md; milestone 6.0 merged to main)
+Last updated: 2026-12-14 (CI split into a Build → Main unit tests → Smoke and regression pipeline, plus PR unit tests; test results published to run summaries)
 
 ## Next session: start here
 
+0. **Make PR unit tests required before merging** (if not done yet): add a branch protection rule (or ruleset) on `main` requiring the status check `tests / Unit tests`. This needs a repository admin; it is a GitHub setting, not a file.
 1. **UI test coverage (decided 2026-12-14: "API now, UI next").** Add UI test tooling (Vitest + jsdom + Testing Library in `ui/`), bring `ui/src` to 100% on all four metrics, and add the UI gate to CI. Then extend the coverage rule in `CLAUDE.md` to the UI.
 2. Then start **6.1 (repository ports)**. 100% API coverage must hold throughout. The in-process failure tests (`api/test/unit/failures.test.ts`, `internals.test.ts`) spy on NeDB datastores; in 6.1, move that injection to failing repository adapters.
 3. Coverage rule for all work: see "Test coverage rule" in `CLAUDE.md`.
@@ -18,6 +19,10 @@ Last updated: 2026-12-14 (API test coverage brought to 100% and enforced in CI; 
 The milestone table is in [roadmap §8](./product%20requirement/07_iterative_implementation_roadmap.md). The target design is in [Pillar 8 v2.0.0](./product%20requirement/08_saas_platform_multitenancy.md) and [solution architecture §5.1, §7.4, §7.5, §21](./docs/solution-architecture.md). Do not start multi-tenancy (6.3) or PostgreSQL (6.2) before 6.0 and 6.1 are green. Milestone 6.2 needs a PostgreSQL instance: Docker, or a `DATABASE_URL`. As of 2026-12-14 the development machine has Docker Desktop 29.10 (WSL2 backend, Compose v5.8), Node 24.5, npm 11.10, Git 2.53, and GitHub CLI 2.106. A throwaway `postgres:17` container started and ran queries, including enabling RLS on a table. No project Compose file for PostgreSQL exists yet.
 
 ## Decisions made
+
+### 2026-12-14: CI pipeline
+- Separate workflows, in sequence: **Build** (compile + UI lint) on every push to any branch → **Main unit tests** after Build passes on `main` → **Smoke and regression** after those pass (placeholders until the suites exist). **PR unit tests** runs on pull requests into `main` and must pass before merging.
+- Test results and coverage must be visible on each run's summary page.
 
 ### 2026-12-14: 100% test coverage
 - All implemented features must have 100% test coverage on lines, statements, functions, and branches, and every future change must keep it (rule in `CLAUDE.md`, "Test coverage rule").
@@ -91,6 +96,13 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - (`api/test/unit/db.test.ts`) **Demo reset empties the facility module.** `resetDb()` seeds the facility assets and tickets through `seedDefaultData()`, then deletes them, so after `POST /api/seed/reset` there are no assets or tickets.
    - Not recorded as tests (minor, or only under Express 5): a disallowed CORS origin gets a 500 instead of a plain response without CORS headers. Under Express 5, which leaves `req.body` undefined when there is no body, `POST /api/members/:id/check-in` (`req.body.activity`) and `PUT /api/members/:id` (`Object.keys(updates)`) would throw and answer 500. Fix these as part of the Express 5 upgrade.
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-14, CI pipeline)
+
+- Replaced `.github/workflows/ci.yml` with `build.yml`, `pr-unit-tests.yml`, `main-unit-tests.yml`, `smoke-regression.yml`, and the shared `unit-tests.yml`. Main unit tests and Smoke and regression are chained with `workflow_run` and test the exact commit the previous stage used. A gate job fails Main unit tests when Build failed, so Smoke and regression cannot start on a broken build.
+- Added `api/scripts/ci-summary.mjs`, which turns Vitest's JSON results and c8's coverage summary into the job summary: totals, known defects, results by file, failed tests with their errors, and coverage. Build writes a per-step result table and emits UI lint findings as annotations (`oxlint --format=github`).
+- The smoke and regression jobs are placeholders that pass with a notice.
+- Verified locally: the summary script on a passing run and on a deliberately failing test; actionlint (Docker) reports no problems in any workflow. The GitHub runs are verified after push (see below).
 
 ## Scope note (2026-12-14, 100% API test coverage)
 
