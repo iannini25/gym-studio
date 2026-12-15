@@ -10,6 +10,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Path to persistent document database folder in database/data/
+// The real data folder is the local-development default. Tests always set DATA_DIR
+// (test/helpers/setup.ts), so they can never open or rewrite it.
+/* c8 ignore next */
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.resolve(__dirname, '../../database/data'));
 const SEEDS_DIR = path.resolve(__dirname, '../../database/seeds');
 
@@ -114,6 +117,8 @@ export async function initDb(): Promise<void> {
     if (adminPassword.length < 12) throw new Error('ADMIN_PASSWORD must contain at least 12 characters');
     const existingAdmin = await usersDb.findOneAsync({ email: adminEmail, role: 'admin' });
     if (!existingAdmin) {
+      // tsx's dynamic-import interop adds a branch here that is not in this source.
+      /* c8 ignore next */
       const { hashPassword } = await import('./auth.js');
       await usersDb.insertAsync({
         id: `USR-${randomUUID()}`,

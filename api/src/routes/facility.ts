@@ -85,6 +85,8 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
       id: randomUUID(),
       assetId: asset.id,
       assetTag: asset.tagCode,
+      // requireAuth always sets req.authUser, so the email fallback is never needed.
+      /* c8 ignore next */
       reporterName: reporterName || req.authUser?.email || 'Operations Team',
       reporterType: reporterType === 'member' ? 'member' : 'staff',
       severity: ['P1', 'P2', 'P3'].includes(severity) ? severity : 'P2',
@@ -154,6 +156,8 @@ router.post('/assets/:id/report', requireAuth, async (req: Request, res: Respons
       id: randomUUID(),
       assetId: asset.id,
       assetTag: asset.tagCode,
+      // requireAuth always sets req.authUser, so the email fallback is never needed.
+      /* c8 ignore next */
       reporterName: reporterName || req.authUser?.email || 'Member report',
       reporterType: req.authUser?.role === 'member' ? 'member' : 'staff',
       severity: ['P1', 'P2', 'P3'].includes(severity) ? severity : 'P2',

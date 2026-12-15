@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApiClient } from './helpers/client.js';
-import { activeMember, createStaff, signInAdmin } from './helpers/fixtures.js';
-import { startServer, type TestServer } from './helpers/server.js';
+import { ApiClient } from '../helpers/client.js';
+import { activeMember, createStaff, signInAdmin } from '../helpers/fixtures.js';
+import { startServer, type TestServer } from '../helpers/server.js';
 
 // Seed data: three assets (AST-1001 Operational, AST-1002 Degraded, AST-1003 Operational) and two tickets.
 let server: TestServer;

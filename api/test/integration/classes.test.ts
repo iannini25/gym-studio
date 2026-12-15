@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApiClient } from './helpers/client.js';
-import { activeMember, createStaff, enrollMember, signInAdmin, type EnrolledMember } from './helpers/fixtures.js';
-import { startServer, type TestServer } from './helpers/server.js';
+import { ApiClient } from '../helpers/client.js';
+import { activeMember, createStaff, enrollMember, signInAdmin, type EnrolledMember } from '../helpers/fixtures.js';
+import { startServer, type TestServer } from '../helpers/server.js';
 
 // Seed data: CLS-2 has capacity 12 with 2 spots left; CLS-3 has 8 spots left.
 const SMALL_CLASS = 'CLS-2';

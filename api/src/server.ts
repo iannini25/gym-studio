@@ -17,6 +17,8 @@ import orientationsRouter from './routes/orientations.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
 const app = express();
+// Tests always set PORT to a free port; 5000 is the local-development default.
+/* c8 ignore next */
 const PORT = process.env.PORT || 5000;
 
 // Middleware

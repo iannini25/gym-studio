@@ -99,6 +99,8 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
 
 router.post('/login', async (req: Request, res: Response) => {
   try {
+    // Express always sets req.ip for a connected socket; the fallbacks are defensive.
+    /* c8 ignore next */
     const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
     const attempt = attempts.get(clientKey);

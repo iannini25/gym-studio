@@ -31,3 +31,6 @@ yarn-error.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Test coverage output
+api/coverage/

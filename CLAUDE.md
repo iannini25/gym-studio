@@ -30,24 +30,45 @@ Run these from the repo root. Each package has its own `node_modules`, so run `n
 | Build API + UI | `npm run build` |
 | Build one side | `npm run build:api` / `npm run build:ui` |
 | Lint UI (oxlint) | `npm run lint --prefix ui` |
-| API integration suite (Vitest) | `npm test` (or `npm test --prefix api`) |
-| One test file / watch mode | `npm test --prefix api -- test/auth.test.ts` / `npm run test:watch --prefix api` |
+| API tests + 100% coverage gate (what CI runs) | `npm run test:coverage` (report: `api/coverage/index.html`) |
+| API tests without coverage (faster) | `npm test` |
+| One test file / watch mode | `npm test --prefix api -- test/unit/membership.test.ts` / `npm run test:watch --prefix api` |
 | Type-check the tests | `npm run typecheck:test --prefix api` |
 | API dev (tsx watch, port 5000) | `npm run dev:api` |
 | UI dev (Vite, port 5173) | `npm run dev:ui` |
 | Run built API | `npm run start:api` |
 | License keygen / sign (retired model; removed in milestone 6.6) | `npm --prefix api run license:keygen` / `npm --prefix api run license:sign` |
 
-**Validation = build + UI lint + test type-check + API suite.** CI (`.github/workflows/ci.yml`) runs all four on every push and pull request (Node 24, Ubuntu). There are no UI tests yet.
+**Validation = build + UI lint + test type-check + `npm run test:coverage`.** CI (`.github/workflows/ci.yml`) runs all four on every push and pull request (Node 24, Ubuntu) and uploads the coverage report as the `api-coverage` artifact.
 
-The API suite (`api/test/`, milestone 6.0) is the **parity baseline for 6.1–6.3**: it must keep passing, unchanged, while persistence is replaced. How it works:
-- It is black-box. Each test file starts the real API as a child process (`node --import tsx src/server.ts`) on a free port against its own temp `DATA_DIR`, and talks HTTP only. Tests never import from `src/`, so the internals can change underneath them. The real `database/data/` is never touched.
-- `test/helpers/server.ts` strips API env vars from the inherited environment and sets `DOTENV_CONFIG_PATH` to a missing file, so `api/.env` never leaks in. It bootstraps the admin `admin@suite.test`.
+### Test coverage rule (mandatory)
+
+**API code must stay at 100% coverage: lines, statements, functions, and branches.** `npm run test:coverage` fails below 100% (thresholds in `api/.c8rc.json`), and so does CI. This applies to every change, including bug fixes and refactors.
+- **Tests ship in the same change as the code.** New or changed behavior is not done until its tests pass and coverage is still 100%. Run `npm run test:coverage` before calling work done; open `api/coverage/index.html` to find uncovered lines.
+- **Never lower a threshold, and never add a file to the `exclude` list in `api/.c8rc.json`.** The only exclusions are `src/types.ts` (no runtime code) and the retired license code that milestone 6.6 deletes.
+- **`/* c8 ignore next */` (or `start`/`stop`) only for code no test can reach,** such as a defensive fallback behind middleware that guarantees the value, a local-development default that tests must override, or a transpiler-generated branch. Put a one-line comment right above it saying why it is unreachable. Never use it to skip code that is merely hard to test: inject the failure instead. There are 9 today (8 `next` and one `start`/`stop` pair; list them with `grep -rn "c8 ignore" api/src`).
+- **Cover every outcome of a route:** success, each validation error, each authorization failure, 404s, and the `catch` path (inject a datastore failure, see below).
+- **Known bugs:** if a test exposes a bug outside the change's scope, record it as `it.fails('KNOWN DEFECT: …')` and in `PROGRESS.md`, and don't assert the wrong behavior as correct.
+- **The UI is not under the gate yet.** The next work item adds UI test tooling (Vitest + jsdom + Testing Library) and brings `ui/src` to 100%. Once that lands, the same rule applies to the UI. Until then, keep UI changes minimal and note them in `PROGRESS.md` as needing tests.
+
+### How the API tests work
+
+There are two kinds, both run by the same Vitest command, with their coverage merged by c8:
+- **`test/integration/` (black-box):** each file starts the real API as a child process (`node --import tsx src/server.ts`) on a free port against its own temp `DATA_DIR`, and talks HTTP only. These tests never import from `src/`. They are the **parity baseline for 6.1–6.3** and must keep passing unchanged while persistence is replaced. Put any behavior reachable over HTTP here.
+- **`test/unit/` (in-process):** these import `src/` directly. They hold pure-logic tests (for example `membership.test.ts`) and tests that need internals. `test/helpers/in-process.ts` starts `src/server.ts` inside the worker and exposes the live datastores, so a test can:
+  - inject a failure with `failWhen(db.membersDb, 'findOneAsync', predicate)` or `failNthCall(...)`,
+  - insert states no API can create,
+  - run the lifecycle timer with `runLifecycleTick()`.
+
+  A worker can import `server.ts` only once, so use one in-process server per file. In milestone 6.1, datastore spies become failing repository adapters.
+
+Helpers and rules:
+- `test/helpers/setup.ts` runs first in every worker: it points `DATA_DIR` at a throwaway directory and clears API env vars. **Tests must never touch `database/data/`.** Importing anything from `src/` opens the datastores, so a test must never set `DATA_DIR` to a real path.
+- `test/helpers/server.ts` strips API env vars, sets `DOTENV_CONFIG_PATH` to a missing file so `api/.env` never leaks in, bootstraps the admin `admin@suite.test`, and stops the API gracefully (needed for coverage).
 - `test/helpers/client.ts` keeps the session cookie and sends `X-CSRF-Token` on mutations, like the SPA. Pass `{ csrf: false }` or a string to test CSRF failures.
-- `test/helpers/fixtures.ts` builds data through the API: `enrollMember`, `activeMember` (enroll + offline-payment activation), `createStaff`, and `setLicense` (the dev-only unsigned license, used for the member cap and the restricted-admin drill).
+- `test/helpers/fixtures.ts` builds data through the API: `enrollMember`, `activeMember` (enroll + offline-payment activation), `createStaff`, and `setLicense` (the dev-only unsigned license, used for caps, entitlements, and the restricted-admin drill).
 - Tests inside a file run in order and share one server; files run in parallel. Create the data you need rather than relying on seeded members, whose dates go stale. Seeded classes, assets, and tickets are fine to use.
-- Known defects are recorded as `it.fails(...)` with a `KNOWN DEFECT` title. They pass while the bug exists; whoever fixes the bug turns them into plain `it`.
-- Always run Vitest through the npm scripts, which use `api/scripts/vitest.mjs`. On Windows, a bare `npx vitest` started from a lowercase drive letter (`c:\…`, common in VS Code terminals) fails every file with "Vitest failed to find the runner".
+- Always run Vitest through the npm scripts (`api/scripts/vitest.mjs`). On Windows, a bare `npx vitest` started from a lowercase drive letter (`c:\…`, common in VS Code terminals) fails every file with "Vitest failed to find the runner". The launcher also gives each run one temp root, which it deletes after all workers exit.
 
 For a one-off manual smoke test, start the API the same way: set `DATA_DIR=<temp dir>`, `PORT=5150`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` (12+ chars), then use curl. Authenticated mutations need the session cookie plus the `X-CSRF-Token` header returned by `/api/auth/login` or `/api/auth/me`.
 
@@ -93,4 +114,5 @@ All of this belongs to the **retired self-hosted model**. Don't extend it; 6.6 r
 - Implement the minimum slice of the active phase only. The active phase is **Phase 6, re-scoped to SaaS multi-tenancy**: one milestone at a time, starting with 6.0. Check `PROGRESS.md`. Don't add Phase 3–5 depth (roadmap §8.1 backlog) until Phase 6 is done, so new features are built tenant-aware.
 - A studio can only see its own data. Never add a query, job, export, or endpoint that can return another tenant's records. Platform users (`platform-admin`, `platform-sales`) see tenant metadata only, never member data. Demo reset or seed operations may only ever touch demo tenants.
 - Full-stack features change the API and the UI in the same change, with types kept in sync.
+- Every change ships with its tests and keeps API coverage at 100% on all four metrics (see "Test coverage rule" above). A change that lowers coverage is not done.
 - Don't present unverified work as done. `PROGRESS.md` records what was actually verified and what was not.

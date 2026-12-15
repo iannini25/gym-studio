@@ -1,0 +1,21 @@
+{
+  "all": true,
+  "src": ["src"],
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "src/types.ts",
+    "src/license.ts",
+    "src/routes/license.ts",
+    "src/licenseKeygen.ts",
+    "src/licenseSigner.ts"
+  ],
+  "exclude-after-remap": true,
+  "reporter": ["text", "html", "json-summary"],
+  "reports-dir": "coverage",
+  "temp-directory": "coverage/tmp",
+  "check-coverage": true,
+  "lines": 100,
+  "statements": 100,
+  "functions": 100,
+  "branches": 100
+}

@@ -4,18 +4,25 @@ Update this file at the end of every working session. A new session should read 
 
 Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./product%20requirement/07_iterative_implementation_roadmap.md)
 
-Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm test` (Vitest API integration suite in `api/test/`) and `npm run typecheck:test --prefix api`. CI: `.github/workflows/ci.yml`.
+Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration + unit tests in `api/test/`, 100% coverage gate) and `npm run typecheck:test --prefix api`. CI: `.github/workflows/ci.yml`.
 
-Last updated: 2026-12-14 (milestone 6.0 done: API integration suite and CI workflow; first CI run green)
+Last updated: 2026-12-14 (API test coverage brought to 100% and enforced in CI; coverage rule added to CLAUDE.md; milestone 6.0 merged to main)
 
 ## Next session: start here
 
-1. Milestone 6.0 is done; its CI passed on branch `phase6/6.0-test-harness-ci`. Merge that branch to `main` if it isn't merged yet.
-2. Start **6.1 (repository ports)**. The 6.0 suite is the parity baseline: it must pass *unchanged* after 6.1. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
+1. **UI test coverage (decided 2026-12-14: "API now, UI next").** Add UI test tooling (Vitest + jsdom + Testing Library in `ui/`), bring `ui/src` to 100% on all four metrics, and add the UI gate to CI. Then extend the coverage rule in `CLAUDE.md` to the UI.
+2. Then start **6.1 (repository ports)**. 100% API coverage must hold throughout. The in-process failure tests (`api/test/unit/failures.test.ts`, `internals.test.ts`) spy on NeDB datastores; in 6.1, move that injection to failing repository adapters.
+3. Coverage rule for all work: see "Test coverage rule" in `CLAUDE.md`.
+4. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline:** they must pass *unchanged* after 6.1. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
 
 The milestone table is in [roadmap §8](./product%20requirement/07_iterative_implementation_roadmap.md). The target design is in [Pillar 8 v2.0.0](./product%20requirement/08_saas_platform_multitenancy.md) and [solution architecture §5.1, §7.4, §7.5, §21](./docs/solution-architecture.md). Do not start multi-tenancy (6.3) or PostgreSQL (6.2) before 6.0 and 6.1 are green. Milestone 6.2 needs a PostgreSQL instance: Docker, or a `DATABASE_URL`. As of 2026-12-14 the development machine has Docker Desktop 29.10 (WSL2 backend, Compose v5.8), Node 24.5, npm 11.10, Git 2.53, and GitHub CLI 2.106. A throwaway `postgres:17` container started and ran queries, including enabling RLS on a table. No project Compose file for PostgreSQL exists yet.
 
 ## Decisions made
+
+### 2026-12-14: 100% test coverage
+- All implemented features must have 100% test coverage on lines, statements, functions, and branches, and every future change must keep it (rule in `CLAUDE.md`, "Test coverage rule").
+- Order: the API first (done, enforced in CI), then the UI (next work item).
+- Only the retired license code (removed in 6.6) and `src/types.ts` are excluded. Genuinely unreachable code may use a `c8 ignore` comment with a stated reason.
 
 ### 2026-12-14: SaaS pivot (supersedes the self-hosted/licensed model)
 - **Commercial model:** The vendor operates a multi-tenant SaaS. Each studio business is a **tenant** (a customer). The self-hosted model (offline signed license files, customer installer, air-gapped bundles, customer-run updates) is **retired**. Its code is removed in milestone 6.6.
@@ -73,15 +80,34 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - **6.5** Demo tenant factory.
    - **6.6** SaaS operations, and removal of license, installer, and air-gapped code.
 2. **Open platform-owner decisions** (Pillar 8 §9): seat counts per plan, hosting provider and region, demo windows, legal prerequisites (DPA, terms, privacy policy) before the first paying tenant holds real member data.
-3. **Test coverage gaps (6.0 covers only the roadmap's list):** no tests yet for orientations, branding, studio edits, member deletion, diagnostics, or the lifecycle reconciliation job (`processMembershipLifecycle`, which needs a controllable clock). No UI tests (Playwright is the architecture's choice, not added). Supertest is not used: the suite runs the API out of process, because `db.ts` binds `DATA_DIR` at import time and the baseline must not depend on internals.
+3. **Test coverage:** API code is at 100% lines, statements, functions, and branches, enforced by `npm run test:coverage` and CI (decided 2026-12-14). Excluded: `src/types.ts` and the retired license files that 6.6 deletes. There are 9 `c8 ignore` sites for unreachable code, each with its reason. **The UI has no tests (0%)**; it is the next work item. Supertest is not used: integration tests run the API out of process, and unit tests call the in-process server over HTTP.
 4. **Superseded and no longer pursued:** Helm/Terraform for customers, customer clean-room install, customer rollback drill, air-gapped validation, license LTS policy. The Docker Compose images remain unverified (Docker is now installed, but the retired images were not built).
 5. **Phase 3–5 depth** is in the roadmap §8.1 backlog, after Phase 6, built tenant-aware.
 6. Phase 7 payment work: processor selection and tokenization, recurring charges, proration, smart payment dunning/retries, payment reconciliation, wallet-pass synchronization, and payment/settlement-dependent retail, network, family, and corporate workflows.
 7. Wallet pass issuance remains unimplemented; the current access pass is a 30-second, single-use in-app QR. Apple/Google wallet implementation needs platform signing credentials and decisions about rotating barcodes, revocation, and offline access. Freeze-end reminders are displayed in-app; outbound email/SMS and the day-1/day-7/day-30 welcome journey need a selected delivery provider, credentials, and consent policy. Orientation requests are collected and manually confirmed in-app, but automated calendar booking and trainer-intro scheduling are not implemented. Government-ID/selfie verification and legal review of the waiver remain open; KYC and waiver approval require external provider/legal decisions.
 8. Currency changes formatting only and does not convert prices. Generic fallback branding affects new/default installations and seed resets; it does not overwrite branding or studio records already persisted in a database. Branding becomes per tenant in 6.3.
-9. **Known defects found by the 6.0 suite** (recorded as `it.fails` in `api/test/classes.test.ts`; not fixed, because 6.0 records current behavior):
-   - A member who leaves a class waitlist cannot rejoin it (409 "already on the waitlist"), and leaving twice returns 200 instead of 404. Cause: waitlist rows keep their unique `waitlistKey` after they are cancelled or promoted, and `POST`/`DELETE /api/classes/:id/waitlist` look the key up without checking `status`. A promoted member whose booking is later cancelled is affected the same way.
+9. **Known defects found by the test suite** (recorded as `it.fails`; not fixed, because the tests record current behavior):
+   - (`api/test/integration/classes.test.ts`) A member who leaves a class waitlist cannot rejoin it (409 "already on the waitlist"), and leaving twice returns 200 instead of 404. Cause: waitlist rows keep their unique `waitlistKey` after they are cancelled or promoted, and `POST`/`DELETE /api/classes/:id/waitlist` look the key up without checking `status`. A promoted member whose booking is later cancelled is affected the same way.
+   - (`api/test/unit/db.test.ts`) **Demo reset empties the facility module.** `resetDb()` seeds the facility assets and tickets through `seedDefaultData()`, then deletes them, so after `POST /api/seed/reset` there are no assets or tickets.
+   - Not recorded as tests (minor, or only under Express 5): a disallowed CORS origin gets a 500 instead of a plain response without CORS headers. Under Express 5, which leaves `req.body` undefined when there is no body, `POST /api/members/:id/check-in` (`req.body.activity`) and `PUT /api/members/:id` (`Object.keys(updates)`) would throw and answer 500. Fix these as part of the Express 5 upgrade.
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-14, 100% API test coverage)
+
+- The user asked for 100% unit test coverage of everything built so far, plus instructions for future work. Decisions: API now, UI next. Exclude only the retired license code. All four metrics at 100%.
+- Coverage collection: `npm run test:coverage` runs Vitest under c8 (`api/scripts/vitest.mjs --coverage`, thresholds in `api/.c8rc.json`). The API processes started by the integration tests inherit `NODE_V8_COVERAGE` and exit gracefully through an IPC disconnect (`test/helpers/exit-on-disconnect.mjs`). Unit tests load `src/` natively through tsx (`test.server.deps.external`) and flush coverage with `v8.takeCoverage()` (`test/helpers/setup.ts`). c8 merges both.
+- Tests reorganized: `api/test/integration/` (black-box, 12 files, including new ones for orientations, member admin, studio/branding/seed/diagnostics, configuration and startup, and edge cases) and `api/test/unit/` (in-process, 5 files: pure logic, `db.ts`, failure injection for every route's error path, and internal states).
+- `src/` changed only by adding 9 `c8 ignore` comments, each with its reason. No behavior changed.
+- CI now runs `npm run test:coverage` instead of `npm test` and uploads the `api-coverage` report artifact. The coverage rule is in `CLAUDE.md` ("Test coverage rule") and `.github/copilot-instructions.md`.
+- **Incident, fixed:** during development, a unit-test worker imported `src/branding.ts` (and so `src/db.ts`) without `DATA_DIR` set, and NeDB opened the real `database/data/`. The `.db` files were not modified (timestamps and contents unchanged), but NeDB left truncated `*.db~` temp files and an empty `orientation-requests.db`. Those artifacts were deleted, restoring the folder's 12 original files. Root cause fixed: `test/helpers/setup.ts` now gives every worker a throwaway `DATA_DIR` before any test file loads.
+
+## Verification (2026-12-14, 100% API test coverage)
+
+- `npm run test:coverage`: 17 test files, 376 passed and 3 expected failures (known defects); **100% lines, statements, functions, and branches** over `api/src` (excluding `types.ts` and the retired license files). Four consecutive runs had identical results, and a plain `npm test` run passed too.
+- The gate fails when it should: adding one untested function to `src/attendance.ts` made `npm run test:coverage` exit 1 (functions 98.61%), naming the file and lines. The function was then removed.
+- `npm run build`, UI lint (exit 0, 5 known warnings), and the test type-check pass.
+- After the final runs, the real `database/data/` still had only its 12 original files with their 2026-10-12 timestamps, and no test temp directories remained.
+- **Not verified yet:** the coverage gate in GitHub Actions on Linux (verify after push).
 
 ## Scope note (2026-12-14, milestone 6.0: test harness and CI)
 

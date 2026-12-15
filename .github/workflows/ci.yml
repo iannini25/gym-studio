@@ -41,5 +41,16 @@ jobs:
       - name: Type-check API tests
         run: npm run typecheck:test --prefix api
 
-      - name: API integration suite
-        run: npm test --prefix api
+      # Runs every API test (integration + unit) and fails unless lines, statements, functions, and
+      # branches are all at 100% (thresholds in api/.c8rc.json).
+      - name: API tests with 100% coverage gate
+        run: npm run test:coverage --prefix api
+
+      - name: Upload API coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: api-coverage
+          path: api/coverage/
+          if-no-files-found: ignore
+          retention-days: 14

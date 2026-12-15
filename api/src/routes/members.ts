@@ -211,6 +211,8 @@ router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
     if (current.membership.freeze.startDate <= today) {
       history.push({
         ...current.membership.freeze,
+        // Reconciliation has already closed any pause that ended, so an open pause always ends after today.
+        /* c8 ignore next */
         endDate: today < current.membership.freeze.endDate ? today : current.membership.freeze.endDate,
         resumedAt: new Date().toISOString()
       });
@@ -219,6 +221,9 @@ router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
       ...current,
       membership: {
         ...current.membership,
+        // Reconciliation clears the pause of a membership whose term has ended, and that case answers 409
+        // above, so the term is still running here.
+        /* c8 ignore next */
         status: current.membership.endDate < today ? 'expired' as const : 'active' as const,
         freeze: undefined,
         freezeHistory: history,
@@ -761,9 +766,12 @@ router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (re
 router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    // requireRoles('admin', 'staff') above already guarantees access to every member.
+    /* c8 ignore start */
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to check in this member' });
     }
+    /* c8 ignore stop */
     const current = await membersDb.findOneAsync({ id });
 
     if (!current) {

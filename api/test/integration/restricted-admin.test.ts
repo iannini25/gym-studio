@@ -3,9 +3,9 @@
 // Milestone 6.4 replaces the license with tenant suspension; this drill must then keep passing with
 // the suspension switch in place of setLicense().
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApiClient } from './helpers/client.js';
-import { activeMember, addDays, enrollMember, setLicense, signInAdmin, todayUtc, type EnrolledMember } from './helpers/fixtures.js';
-import { startServer, type TestServer } from './helpers/server.js';
+import { ApiClient } from '../helpers/client.js';
+import { activeMember, addDays, enrollMember, setLicense, signInAdmin, todayUtc, type EnrolledMember } from '../helpers/fixtures.js';
+import { startServer, type TestServer } from '../helpers/server.js';
 
 const RESTRICTED = /license has expired or is not installed/;
 
@@ -134,5 +134,11 @@ describe('restricted admin (no license installed in production)', () => {
       password: 'suite-admin-password-1'
     });
     expect(response.headers.getSetCookie().find((value) => value.startsWith('gym_session='))).toMatch(/; Secure/);
+  });
+
+  it('clears the session cookie with the Secure flag on sign-out', async () => {
+    const response = await admin.post('/api/auth/logout');
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie().find((value) => value.startsWith('gym_session='))).toMatch(/Max-Age=0; Secure/);
   });
 });

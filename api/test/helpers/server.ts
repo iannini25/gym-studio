@@ -8,10 +8,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const API_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const STARTUP_TIMEOUT_MS = 45_000;
+const EXIT_HOOK = pathToFileURL(path.join(API_ROOT, 'test', 'helpers', 'exit-on-disconnect.mjs')).href;
 
 export const ADMIN = {
   email: 'admin@suite.test',
@@ -40,7 +41,7 @@ export interface TestServer {
   stop(): Promise<void>;
 }
 
-function freePort(): Promise<number> {
+export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createServer();
     probe.unref();
@@ -68,15 +69,17 @@ export async function startServer(extraEnv: Record<string, string> = {}): Promis
     DOTENV_CONFIG_PATH: path.join(dataDir, 'no-such.env')
   }, extraEnv);
 
-  // `node --import tsx` keeps the API in a single process, so stop() can kill it reliably on every OS.
-  const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
+  // `node --import tsx` keeps the API in a single process. The IPC channel lets stop() ask it to exit
+  // normally (see exit-on-disconnect.mjs). That matters for `npm run test:coverage`: c8 sets
+  // NODE_V8_COVERAGE, this process inherits it, and V8 writes coverage only on a normal exit.
+  const child = spawn(process.execPath, ['--import', 'tsx', '--import', EXIT_HOOK, 'src/server.ts'], {
     cwd: API_ROOT,
     env,
-    stdio: ['ignore', 'pipe', 'pipe']
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc']
   });
   let output = '';
-  child.stdout.on('data', (chunk) => { output += chunk; });
-  child.stderr.on('data', (chunk) => { output += chunk; });
+  child.stdout!.on('data', (chunk) => { output += chunk; });
+  child.stderr!.on('data', (chunk) => { output += chunk; });
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
   let hasExited = false;
   void exited.then(() => { hasExited = true; });
@@ -84,8 +87,10 @@ export async function startServer(extraEnv: Record<string, string> = {}): Promis
   const baseUrl = `http://127.0.0.1:${port}`;
   const stop = async (): Promise<void> => {
     if (!hasExited) {
-      child.kill();
+      if (child.connected) child.disconnect();
+      const forced = setTimeout(() => child.kill(), 10_000);
       await exited;
+      clearTimeout(forced);
     }
     await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };

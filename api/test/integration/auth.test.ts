@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApiClient, signIn } from './helpers/client.js';
-import { activeMember, createStaff, signInAdmin, STAFF_PASSWORD } from './helpers/fixtures.js';
-import { ADMIN, startServer, type TestServer } from './helpers/server.js';
+import { ApiClient, signIn } from '../helpers/client.js';
+import { activeMember, createStaff, signInAdmin, STAFF_PASSWORD } from '../helpers/fixtures.js';
+import { ADMIN, startServer, type TestServer } from '../helpers/server.js';
 
 let server: TestServer;
 

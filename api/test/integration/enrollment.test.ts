@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApiClient } from './helpers/client.js';
+import { ApiClient } from '../helpers/client.js';
 import {
   activateMember,
   addDays,
@@ -8,8 +8,8 @@ import {
   setLicense,
   signInAdmin,
   todayUtc
-} from './helpers/fixtures.js';
-import { startServer, type TestServer } from './helpers/server.js';
+} from '../helpers/fixtures.js';
+import { startServer, type TestServer } from '../helpers/server.js';
 
 let server: TestServer;
 let admin: ApiClient;
