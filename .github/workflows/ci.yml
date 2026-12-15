@@ -1,15 +1,14 @@
 name: CI
 
+# Every push to any branch (including main) and every pull request runs the full build, lint, and test
+# job. Runs are never cancelled by a newer push, so each pushed commit gets its own result.
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build-lint-test:
