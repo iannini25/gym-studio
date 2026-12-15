@@ -4,6 +4,9 @@
   "private": true,
   "description": "Gym Studio Membership Management SPA, API and Document Database",
   "scripts": {
+    "start": "node scripts/run.mjs",
+    "start:demo": "node scripts/run.mjs -demo",
+    "start:docker": "node scripts/run.mjs -docker",
     "start:api": "npm --prefix api start",
     "dev:api": "npm --prefix api run dev",
     "dev:ui": "npm --prefix ui run dev",

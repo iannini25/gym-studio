@@ -7,36 +7,45 @@ Full-stack gym management platform with a React + TypeScript SPA, RESTful API, a
 ├── api/             # Express + TypeScript backend REST API
 └── database/        # NeDB runtime data and seed documents
     ├── data/        # Persistent database files (members.db, studio.db, classes.db)
-    └── seeds/       # Initial seed documents (members.json, studio.json)
+    └── seeds/       # Seed documents per profile: dev/ and demo/ (members.json, studio.json)
 ```
 
 ---
 
 ## ⚡ Quick Start
 
-### 1. Start the Backend API & Database
+Run the UI, the API and the data store with one command from the repo root (needs Node 22+; on the first run it installs the `api/` and `ui/` dependencies):
+
+| Command | What runs |
+| --- | --- |
+| `npm start` | Local processes (API in watch mode + Vite) with the **dev** seed |
+| `npm start -- -demo` | Local processes with the **demo** seed |
+| `npm start -- -docker` | Everything in Docker with the **dev** seed |
+| `npm start -- -docker -demo` | Everything in Docker with the **demo** seed |
+| add `-reset` | Delete that profile's data first, so it is reseeded |
+
+The same flags work without npm's `--`: `.\run -demo` (Windows) or `./run.sh -demo` (macOS, Linux, Git Bash). `npm start -- -help` lists them.
+
+- **Local:** UI at `http://localhost:5173`, API at `http://localhost:5000/api`. Data lives in `database/data/<profile>/`. Press Ctrl+C to stop both.
+- **Docker** (`compose.local.yaml`; needs Docker Desktop or Docker Engine with Compose): UI at `http://localhost:8080`, API behind it at `/api`. Data lives in a volume per profile (`gym-studio-dev_data`, `gym-studio-demo_data`). Run one profile at a time; both use port 8080.
+- **Sign in** as `admin@studio.test` / `local-admin-password`, unless `ADMIN_EMAIL`/`ADMIN_PASSWORD` are set in your shell or `api/.env`.
+
+**Seed profiles** (`database/seeds/<profile>/`, picked with `SEED_PROFILE`; the API seeds an empty store and `POST /api/seed/reset` reseeds from the same profile):
+- `dev`: a small, predictable set. "DEV LOCAL STUDIO", 3 classes, 2 assets, 1 ticket, and 7 members (`*@dev.test`), each in a different state: active, expiring soon, expired, frozen, pending payment, suspended, and cancellation requested.
+- `demo`: the full sales-demo studio and members. This is also what the API uses when `SEED_PROFILE` is unset, and what the tests use.
+
+### Running the API and UI by hand
 Configure `api/.env` first. For a new database, set both `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 12 characters) to bootstrap the first administrator. Existing administrator passwords are not overwritten on restart.
 
 ```bash
-cd api
-npm install
-npm run dev
+cd api && npm install && npm run dev     # http://localhost:5000, data in database/data/
+cd ui && npm install && npm run dev      # in a second terminal: http://localhost:5173
 ```
-The API starts on `http://localhost:5000` and automatically connects to the persistent document database in `database/data/`.
 
 - Health check: `http://localhost:5000/api/health`
 - Members API: `http://localhost:5000/api/members`
 - Studio API: `http://localhost:5000/api/studio`
 - Classes API: `http://localhost:5000/api/classes`
-
-### 2. Start the Frontend UI
-In a separate terminal:
-```bash
-cd ui
-npm install
-npm run dev
-```
-Open `http://localhost:5173` in your browser. The UI will automatically detect and connect to the live backend API and show a `Live DB` badge in the header.
 
 ---
 
@@ -56,7 +65,7 @@ The earlier self-hosted tooling (Docker Compose installer, offline signed licens
 ## 🗄️ Database Architecture
 - **Engine**: Open-Source Document Database (`@seald-io/nedb`) providing full MongoDB-compatible document storage without requiring Docker or an external daemon installed.
 - **Storage**: Persistent collection files stored in `database/data/` (`members.db`, `studio.db`, `classes.db`, `enrollments.db`).
-- **Initial Seeds**: Tracked in `database/seeds/` (`members.json`, `studio.json`).
+- **Initial Seeds**: Tracked in `database/seeds/dev/` and `database/seeds/demo/` (`members.json`, `studio.json`), chosen by `SEED_PROFILE` (default `demo`).
 
 > The database section and running code describe the current single-studio scaffold. The target is one shared, multi-tenant PostgreSQL database accessed only through repository ports, with row-level security for tenant isolation (Phase 6 milestones 6.1–6.3). See [docs/solution-architecture.md](docs/solution-architecture.md).
 

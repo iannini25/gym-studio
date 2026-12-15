@@ -13,7 +13,7 @@ import { afterAll } from 'vitest';
 //    The directory lives in the run's temporary root, which scripts/vitest.mjs removes after all
 //    workers have exited (deleting it here could race NeDB, which may still be loading files).
 const workerDataDir = mkdtempSync(path.join(process.env.GYM_API_TEST_TMP ?? tmpdir(), 'worker-'));
-for (const key of ['PORT', 'ADMIN_EMAIL', 'ADMIN_PASSWORD', 'UI_ORIGINS', 'STUDIO_ID', 'LICENSE_PUBLIC_KEY', 'APP_VERSION', 'MONGODB_URI']) {
+for (const key of ['PORT', 'ADMIN_EMAIL', 'ADMIN_PASSWORD', 'UI_ORIGINS', 'STUDIO_ID', 'LICENSE_PUBLIC_KEY', 'APP_VERSION', 'MONGODB_URI', 'SEED_PROFILE']) {
   delete process.env[key];
 }
 Object.assign(process.env, {

@@ -1,0 +1,249 @@
+[
+  {
+    "id": "MEM-2001",
+    "name": "Alex Active",
+    "email": "alex@dev.test",
+    "phone": "+1 (555) 200-0001",
+    "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80",
+    "joinDate": "2026-06-01",
+    "attendanceStreak": 4,
+    "totalCheckIns": 22,
+    "emergencyContact": {
+      "name": "Dev Contact",
+      "phone": "+1 (555) 200-0999",
+      "relation": "Friend"
+    },
+    "membership": {
+      "id": "MS-DEV-1",
+      "tier": "Gold",
+      "pricePerMonth": 89,
+      "paymentStatus": "paid",
+      "autoRenew": true,
+      "perks": [
+        "All-hours Studio access",
+        "Group classes included",
+        "Sauna access"
+      ],
+      "status": "active",
+      "startDate": "2026-06-01",
+      "endDate": "2027-05-31",
+      "notes": "Dev seed: a plain active member."
+    },
+    "recentVisits": [
+      {
+        "id": "v1",
+        "date": "2026-12-12",
+        "time": "07:00 AM",
+        "activity": "Iron Circuit HIIT"
+      }
+    ]
+  },
+  {
+    "id": "MEM-2002",
+    "name": "Erin Expiring",
+    "email": "erin@dev.test",
+    "phone": "+1 (555) 200-0002",
+    "avatar": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80",
+    "joinDate": "2025-12-29",
+    "attendanceStreak": 0,
+    "totalCheckIns": 0,
+    "emergencyContact": {
+      "name": "Dev Contact",
+      "phone": "+1 (555) 200-0999",
+      "relation": "Friend"
+    },
+    "membership": {
+      "id": "MS-DEV-2",
+      "tier": "Silver",
+      "pricePerMonth": 69,
+      "paymentStatus": "paid",
+      "autoRenew": false,
+      "perks": [
+        "Gym floor access (all open hours)",
+        "Unlimited weekend group classes",
+        "Sauna access on weekends",
+        "Complimentary fitness assessment"
+      ],
+      "status": "active",
+      "startDate": "2025-12-29",
+      "endDate": "2026-12-28",
+      "notes": "Dev seed: active, ends soon without auto-renew (renewal flows)."
+    },
+    "recentVisits": []
+  },
+  {
+    "id": "MEM-2003",
+    "name": "Ezra Expired",
+    "email": "ezra@dev.test",
+    "phone": "+1 (555) 200-0003",
+    "avatar": "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=200&q=80",
+    "joinDate": "2025-11-01",
+    "attendanceStreak": 0,
+    "totalCheckIns": 0,
+    "emergencyContact": {
+      "name": "Dev Contact",
+      "phone": "+1 (555) 200-0999",
+      "relation": "Friend"
+    },
+    "membership": {
+      "id": "MS-DEV-3",
+      "tier": "Basic",
+      "pricePerMonth": 49,
+      "paymentStatus": "overdue",
+      "autoRenew": false,
+      "perks": [
+        "Standard gym floor access (6am - 10pm)",
+        "Locker room & shower access",
+        "Fitness app workout tracker"
+      ],
+      "status": "expired",
+      "startDate": "2025-11-01",
+      "endDate": "2026-11-01",
+      "notes": "Dev seed: expired and overdue."
+    },
+    "recentVisits": []
+  },
+  {
+    "id": "MEM-2004",
+    "name": "Faye Frozen",
+    "email": "faye@dev.test",
+    "phone": "+1 (555) 200-0004",
+    "avatar": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80",
+    "joinDate": "2026-03-01",
+    "attendanceStreak": 0,
+    "totalCheckIns": 0,
+    "emergencyContact": {
+      "name": "Dev Contact",
+      "phone": "+1 (555) 200-0999",
+      "relation": "Friend"
+    },
+    "membership": {
+      "id": "MS-DEV-4",
+      "tier": "Platinum",
+      "pricePerMonth": 129,
+      "paymentStatus": "paid",
+      "autoRenew": true,
+      "perks": [
+        "Unlimited 24/7 Access",
+        "Finnish Sauna & Cold Plunge",
+        "2 Free Personal Trainer sessions per month",
+        "Priority booking"
+      ],
+      "status": "frozen",
+      "startDate": "2026-03-01",
+      "endDate": "2027-02-28",
+      "freeze": {
+        "startDate": "2026-12-01",
+        "endDate": "2027-01-31",
+        "reason": "travel"
+      },
+      "notes": "Dev seed: paused for travel until 2027-01-31."
+    },
+    "recentVisits": []
+  },
+  {
+    "id": "MEM-2005",
+    "name": "Pat Pending",
+    "email": "pat@dev.test",
+    "phone": "+1 (555) 200-0005",
+    "avatar": "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=200&q=80",
+    "joinDate": "2026-12-15",
+    "attendanceStreak": 0,
+    "totalCheckIns": 0,
+    "emergencyContact": {
+      "name": "Dev Contact",
+      "phone": "+1 (555) 200-0999",
+      "relation": "Friend"
+    },
+    "membership": {
+      "id": "MS-DEV-5",
+      "tier": "Basic",
+      "pricePerMonth": 49,
+      "paymentStatus": "pending",
+      "autoRenew": true,
+      "perks": [
+        "Standard gym floor access (6am - 10pm)",
+        "Locker room & shower access",
+        "Fitness app workout tracker"
+      ],
+      "status": "pending",
+      "startDate": "2026-12-15",
+      "endDate": "2027-12-14",
+      "notes": "Dev seed: awaiting offline payment confirmation (activation flow)."
+    },
+    "recentVisits": []
+  },
+  {
+    "id": "MEM-2006",
+    "name": "Sam Suspended",
+    "email": "sam@dev.test",
+    "phone": "+1 (555) 200-0006",
+    "avatar": "https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?auto=format&fit=crop&w=200&q=80",
+    "joinDate": "2026-01-05",
+    "attendanceStreak": 0,
+    "totalCheckIns": 0,
+    "emergencyContact": {
+      "name": "Dev Contact",
+      "phone": "+1 (555) 200-0999",
+      "relation": "Friend"
+    },
+    "membership": {
+      "id": "MS-DEV-6",
+      "tier": "VIP",
+      "pricePerMonth": 199,
+      "paymentStatus": "overdue",
+      "autoRenew": true,
+      "perks": [
+        "All-inclusive VIP Platinum & Wellness suite access",
+        "Dedicated private locker & laundry service",
+        "Weekly 1-on-1 Personal Training with Head Coach",
+        "Nutrition coaching & bi-weekly body composition scans",
+        "Complimentary smoothie / protein shake after every visit",
+        "Unlimited guest privileges"
+      ],
+      "status": "suspended",
+      "startDate": "2026-01-05",
+      "endDate": "2027-01-04",
+      "notes": "Dev seed: suspended for an overdue payment."
+    },
+    "recentVisits": []
+  },
+  {
+    "id": "MEM-2007",
+    "name": "Cass Cancelling",
+    "email": "cass@dev.test",
+    "phone": "+1 (555) 200-0007",
+    "avatar": "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80",
+    "joinDate": "2026-02-01",
+    "attendanceStreak": 0,
+    "totalCheckIns": 0,
+    "emergencyContact": {
+      "name": "Dev Contact",
+      "phone": "+1 (555) 200-0999",
+      "relation": "Friend"
+    },
+    "membership": {
+      "id": "MS-DEV-7",
+      "tier": "Gold",
+      "pricePerMonth": 89,
+      "paymentStatus": "paid",
+      "autoRenew": false,
+      "perks": [
+        "All-hours Studio access",
+        "Group classes included",
+        "Sauna access"
+      ],
+      "status": "active",
+      "startDate": "2026-02-01",
+      "endDate": "2027-01-31",
+      "cancellation": {
+        "requestedAt": "2026-12-10",
+        "effectiveDate": "2027-01-31",
+        "reason": "relocation",
+        "status": "requested"
+      },
+      "notes": "Dev seed: cancellation requested, effective at the end of the term."
+    },
+    "recentVisits": []
+  }
+]

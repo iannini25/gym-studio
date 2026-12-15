@@ -102,6 +102,19 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - (`ui/test/admin-dashboard.test.tsx`) **Mis-encoded separator in the member directory:** the phone/ID separator renders as `â€¢` instead of `•` (`AdminDashboard.tsx`).
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
 
+## Scope note (2026-12-15, one-command local run)
+
+- `npm start` (`scripts/run.mjs`; wrappers `run.cmd`, `run.sh`) runs the API (tsx watch) and UI (Vite) together with the **dev** seed. `-demo` uses the demo seed, `-docker` runs both in Docker (`compose.local.yaml`, UI on 8080 with nginx proxying `/api`), and `-reset` deletes that profile's data first. The runner installs missing dependencies, refuses busy ports, prints a banner once the API and UI respond, and stops both when either exits. With no `ADMIN_EMAIL`/`ADMIN_PASSWORD` in the shell or `api/.env`, it bootstraps `admin@studio.test` / `local-admin-password`.
+- Seeds moved to `database/seeds/demo/` (unchanged content) and a new `database/seeds/dev/` (7 members, one per lifecycle state, `*@dev.test`; a trimmed studio). `SEED_PROFILE` (`dev`|`demo`, default `demo`) selects the folder in `db.ts` (`getSeedProfile()`); an unknown value stops startup. Resets use the same profile.
+- Each profile keeps its own data: `database/data/<profile>/` locally, volume `gym-studio-<profile>_data` in Docker. Older data in `database/data/*.db` is left as is and still used when the API is started by hand without `DATA_DIR`.
+- The Docker stack runs `NODE_ENV=development` so the retired license model does not block admin writes; the API joins the PostgreSQL service in 6.2.
+
+## Verification (2026-12-15, one-command local run)
+
+- `npm run test:coverage`: API 17 files, 383 passed + 3 expected failures, 100% on all four metrics; UI 10 files, 183 passed + 2 expected failures. Build, UI lint (known warnings only) and both test type-checks pass.
+- Local: `npm start` seeded from `dev/` (admin sign-in, 7 members in their intended states after the lifecycle pass, UI 200); `.\run.cmd -demo -reset` seeded from `demo/`. Killing the API made the runner stop Vite and exit 1. A second start was refused on port 5000.
+- Docker (Desktop 29.10, Compose 5.8): `-docker -demo` built both images and served the UI on 8080; sign-in, the member list, and a CSRF-protected `POST /api/seed/reset` worked through nginx. `-docker -dev -reset` seeded from `dev/`; starting `-docker -demo` beside it was refused with a pointer to the running stack. Ctrl+C in a real terminal was not exercised (background runs were stopped by killing the processes or with `docker compose down`). macOS/Linux and `run.sh` were not run.
+
 ## Scope note (2026-12-15, 100% UI test coverage)
 
 - Added Vitest 5, jsdom, Testing Library (`react`, `user-event`, `jest-dom`), and `@vitest/coverage-v8` to `ui/`, with `ui/vitest.config.ts` (100% thresholds on all four metrics, UTC time zone), `ui/test/setup.ts`, `ui/tsconfig.test.json`, and the Windows drive-letter launcher `ui/scripts/vitest.mjs`.

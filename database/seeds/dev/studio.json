@@ -1,0 +1,241 @@
+{
+  "name": "DEV LOCAL STUDIO",
+  "tagline": "Local development data",
+  "description": "A small, predictable data set for local development. Every member is in a different lifecycle state.",
+  "address": "450 Ironworks Way, Suite 120",
+  "cityStateZip": "Metro City, NY 10001",
+  "phone": "+1 (555) 010-0100",
+  "email": "hello@dev-studio.test",
+  "website": "https://dev-studio.test",
+  "hours": {
+    "weekdays": "5:00 AM – 11:00 PM (24/7 for Platinum & VIP)",
+    "saturday": "6:00 AM – 10:00 PM",
+    "sunday": "7:00 AM – 8:00 PM"
+  },
+  "amenities": [
+    {
+      "name": "Olympic Lifting Platforms",
+      "description": "Eleiko competition barbells, calibrated bumper plates, and dual rubber-cushioned platforms.",
+      "icon": "Dumbbell",
+      "highlight": true
+    },
+    {
+      "name": "Contrast Therapy & Spa",
+      "description": "Nordic cedar sauna, infrared therapy rooms, and 45°F plunge baths for rapid cellular recovery.",
+      "icon": "Flame",
+      "highlight": true
+    },
+    {
+      "name": "Functional Turf & Sled Track",
+      "description": "40-yard athletic turf with rogue dog sleds, battle ropes, plyometric boxes, and kettlebell arrays.",
+      "icon": "Zap"
+    }
+  ],
+  "trainers": [
+    {
+      "id": "TR-1",
+      "name": "Jordan Cruz, CSCS",
+      "specialty": "Olympic Weightlifting & Biomechanics",
+      "experience": "9+ Years Experience",
+      "bio": "Former collegiate strength coach specializing in lifting ergonomics, explosive power, and post-rehab functional strength.",
+      "avatar": "https://images.unsplash.com/photo-1567013127542-490d757e51fc?auto=format&fit=crop&w=200&q=80"
+    },
+    {
+      "id": "TR-2",
+      "name": "Maya Torres, NASM-CPT",
+      "specialty": "High-Intensity Athletic Conditioning & Mobility",
+      "experience": "7+ Years Experience",
+      "bio": "Known for pulse-raising HIIT programming, kettlebell flow mastery, and metabolic conditioning tailored for all levels.",
+      "avatar": "https://images.unsplash.com/photo-1594381898411-846e7d193883?auto=format&fit=crop&w=200&q=80"
+    }
+  ],
+  "classes": [
+    {
+      "id": "CLS-1",
+      "name": "Iron Circuit HIIT",
+      "category": "HIIT",
+      "trainer": "Maya Torres",
+      "time": "07:00 AM - 07:50 AM",
+      "days": [
+        "Mon",
+        "Wed",
+        "Fri"
+      ],
+      "duration": "50 mins",
+      "capacity": 18,
+      "spotsLeft": 3,
+      "room": "Functional Turf Studio A",
+      "intensity": "High"
+    },
+    {
+      "id": "CLS-2",
+      "name": "Athletic Power & Barbell",
+      "category": "Strength",
+      "trainer": "Jordan Cruz",
+      "time": "08:00 AM - 09:00 AM",
+      "days": [
+        "Tue",
+        "Thu",
+        "Sat"
+      ],
+      "duration": "60 mins",
+      "capacity": 12,
+      "spotsLeft": 2,
+      "room": "Olympic Platform Lab",
+      "intensity": "High"
+    },
+    {
+      "id": "CLS-5",
+      "name": "Rhythm Spin Velocity",
+      "category": "Spin",
+      "trainer": "Maya Torres",
+      "time": "06:45 PM - 07:35 PM",
+      "days": [
+        "Tue",
+        "Thu",
+        "Fri"
+      ],
+      "duration": "50 mins",
+      "capacity": 24,
+      "spotsLeft": 6,
+      "room": "Cycle Amphitheater",
+      "intensity": "High"
+    }
+  ],
+  "recoverySuites": [
+    {
+      "id": "REC-1",
+      "name": "Infrared Sauna Pod",
+      "description": "Quiet post-workout recovery session with full-spectrum infrared heat and guided breathing reset.",
+      "duration": "30 mins",
+      "capacity": 1,
+      "tier": "Gold",
+      "price": 18,
+      "availability": "Mon-Sun · 6:00 AM-9:00 PM"
+    }
+  ],
+  "ptPackages": [
+    {
+      "id": "PT-1",
+      "name": "Starter PT Pack",
+      "sessions": 4,
+      "price": 199,
+      "description": "Ideal for tuning goals, exercise form, and a measurable training baseline.",
+      "expiresIn": "90 days"
+    }
+  ],
+  "facilityAssets": [
+    {
+      "id": "AST-1001",
+      "tagCode": "TRD-01-CARDIO",
+      "category": "Cardio",
+      "make": "Woodway",
+      "model": "Curve Treadmill",
+      "serialNumber": "WW-2024-1182",
+      "commissionDate": "2024-01-15",
+      "warrantyExpiration": "2028-01-15",
+      "status": "Operational",
+      "locationZone": "Cardio Deck East",
+      "locationFloor": "Ground Floor",
+      "hasIoT": true,
+      "totalRunHours": 842,
+      "lastHeartbeat": "2026-10-12T08:15:00.000Z",
+      "lastInspection": "2026-09-30",
+      "createdAt": "2026-10-12T00:00:00.000Z",
+      "updatedAt": "2026-10-12T08:15:00.000Z"
+    },
+    {
+      "id": "AST-1002",
+      "tagCode": "BELL-04-STRENGTH",
+      "category": "Strength",
+      "make": "Rogue",
+      "model": "Power Rack",
+      "serialNumber": "RG-2023-7749",
+      "commissionDate": "2023-05-02",
+      "warrantyExpiration": "2027-05-02",
+      "status": "Degraded",
+      "locationZone": "Strength Annex",
+      "locationFloor": "Lower Level",
+      "hasIoT": false,
+      "totalRunHours": 1210,
+      "lastHeartbeat": null,
+      "lastInspection": "2026-10-05",
+      "createdAt": "2026-10-12T00:00:00.000Z",
+      "updatedAt": "2026-10-11T15:40:00.000Z"
+    }
+  ],
+  "maintenanceTickets": [
+    {
+      "id": "TKT-9001",
+      "assetId": "AST-1002",
+      "assetTag": "BELL-04-STRENGTH",
+      "reporterName": "Member issue report",
+      "reporterType": "member",
+      "severity": "P2",
+      "issueType": "Snapped Cable",
+      "description": "The pull-up station cable shows frayed strands and the left bar sticks during lowering sequences.",
+      "photoUrls": [],
+      "status": "Assigned",
+      "eta": "Tomorrow 11:00 AM",
+      "createdAt": "2026-10-11T15:00:00.000Z",
+      "updatedAt": "2026-10-11T15:12:00.000Z"
+    }
+  ],
+  "announcements": [
+    {
+      "id": "ANN-1",
+      "title": "New Cold Plunge & Recovery Zone Grand Opening",
+      "date": "Oct 01, 2026",
+      "content": "We have upgraded our Finnish sauna with a twin contrast cold plunge tub maintained at a therapeutic 45°F. Complimentary for Platinum and VIP members.",
+      "tag": "Facility"
+    }
+  ],
+  "rules": [
+    "Always scan your digital barcode or key fob upon studio entry.",
+    "Towels are mandatory on the gym floor; sanitize equipment immediately after every set.",
+    "Re-rack all weight plates, dumbbells, and functional equipment to their designated racks.",
+    "Closed-toe athletic shoes required at all times (except during Yoga/Pilates classes in Zenith studio).",
+    "Chalk is permitted on designated Olympic platforms only; wipe bars clean after deadlifting or snatches.",
+    "Guest passes must be registered at the concierge desk prior to gym floor access."
+  ],
+  "partnerGyms": [
+    {
+      "id": "GYM-101",
+      "name": "North Loop Athletic Club",
+      "city": "Brooklyn, NY",
+      "distanceMiles": 3.8,
+      "status": "Active",
+      "reciprocityRate": "2 visits / 30 days",
+      "guestAccessPerMonth": 2,
+      "accessHours": "Mon–Sun · 5:00 AM–10:00 PM"
+    }
+  ],
+  "merchantPerks": [
+    {
+      "id": "PERK-101",
+      "merchantName": "Ridge & Root Coffee",
+      "category": "Coffee",
+      "offer": "Free oat milk upgrade",
+      "benefit": "One complimentary beverage add-on with any purchase",
+      "pointsCost": 75,
+      "validFor": "30 days"
+    },
+    {
+      "id": "PERK-102",
+      "merchantName": "Pulse Recovery Studio",
+      "category": "Recovery",
+      "offer": "Infrared sauna pass",
+      "benefit": "30-minute recovery session for members with a training streak",
+      "pointsCost": 120,
+      "validFor": "60 days"
+    }
+  ],
+  "loyaltySummary": {
+    "currentPoints": 1480,
+    "streakDays": 18,
+    "activeChallenges": 2,
+    "challengeTitle": "Strongest Week",
+    "referralCode": "GYM-ROAM",
+    "referralsThisMonth": 3
+  }
+}

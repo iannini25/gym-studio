@@ -14,7 +14,24 @@ const __dirname = path.dirname(__filename);
 // (test/helpers/setup.ts), so they can never open or rewrite it.
 /* c8 ignore next */
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.resolve(__dirname, '../../database/data'));
-const SEEDS_DIR = path.resolve(__dirname, '../../database/seeds');
+const SEEDS_ROOT = path.resolve(__dirname, '../../database/seeds');
+
+export const SEED_PROFILES = ['dev', 'demo'] as const;
+export type SeedProfile = (typeof SEED_PROFILES)[number];
+
+// SEED_PROFILE picks the seed set in database/seeds/<profile>/; unset means demo. It is read on
+// every call, so a reset always uses the profile the API runs with.
+export function getSeedProfile(): SeedProfile {
+  const profile = process.env.SEED_PROFILE?.trim() || 'demo';
+  if (!(SEED_PROFILES as readonly string[]).includes(profile)) {
+    throw new Error(`SEED_PROFILE must be one of: ${SEED_PROFILES.join(', ')}`);
+  }
+  return profile as SeedProfile;
+}
+
+function seedPath(file: string): string {
+  return path.join(SEEDS_ROOT, getSeedProfile(), file);
+}
 
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -86,6 +103,9 @@ export const orientationRequestsDb: any = new Datastore({
 });
 
 export async function initDb(): Promise<void> {
+  // Fail at startup, not at the first reset, when SEED_PROFILE is wrong.
+  getSeedProfile();
+
   // Ensure indexes for fast document queries
   await membersDb.ensureIndexAsync({ fieldName: 'id', unique: true });
   await membersDb.ensureIndexAsync({ fieldName: 'email' });
@@ -136,7 +156,7 @@ export async function initDb(): Promise<void> {
 
   const memberCount = await membersDb.countAsync({});
   if (memberCount === 0) {
-    console.log('📦 Database is empty. Seeding initial documents from database/seeds/...');
+    console.log(`📦 Database is empty. Seeding initial documents from database/seeds/${getSeedProfile()}/...`);
     await seedDefaultData();
   } else {
     console.log(`✅ Loaded existing database: ${memberCount} members found in ${path.join(DATA_DIR, 'members.db')}`);
@@ -144,8 +164,8 @@ export async function initDb(): Promise<void> {
 }
 
 export async function seedDefaultData(): Promise<void> {
-  const membersSeedPath = path.join(SEEDS_DIR, 'members.json');
-  const studioSeedPath = path.join(SEEDS_DIR, 'studio.json');
+  const membersSeedPath = seedPath('members.json');
+  const studioSeedPath = seedPath('studio.json');
 
   if (fs.existsSync(membersSeedPath)) {
     const rawMembers = fs.readFileSync(membersSeedPath, 'utf-8');
@@ -185,8 +205,8 @@ export async function seedDefaultData(): Promise<void> {
 }
 
 export function getDefaultSeedCounts(): { members: number; studios: number } {
-  const membersSeedPath = path.join(SEEDS_DIR, 'members.json');
-  const studioSeedPath = path.join(SEEDS_DIR, 'studio.json');
+  const membersSeedPath = seedPath('members.json');
+  const studioSeedPath = seedPath('studio.json');
   const members: unknown = fs.existsSync(membersSeedPath)
     ? JSON.parse(fs.readFileSync(membersSeedPath, 'utf-8'))
     : [];

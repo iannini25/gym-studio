@@ -13,5 +13,5 @@ This folder stores the database data, initial seeds, and configurations for the 
   - `classes`: Studio class schedules with real-time capacity and reservation tracking.
 
 ## Directories
-- `data/`: Active persistent database files (`members.db`, `studio.db`, `classes.db`) generated and queried by the API.
-- `seeds/`: Initial documents (`members.json`, `studio.json`) used for seeding the database upon first startup or reset.
+- `data/`: Active persistent database files generated and queried by the API. `npm start` keeps one folder per seed profile (`data/dev/`, `data/demo/`); running the API by hand without `DATA_DIR` uses `data/` itself.
+- `seeds/dev/`, `seeds/demo/`: Initial documents (`members.json`, `studio.json`) used for seeding an empty database and for a reset. `SEED_PROFILE` picks the folder (default `demo`).

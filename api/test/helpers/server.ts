@@ -31,7 +31,8 @@ const API_ENV_KEYS = [
   'NODE_ENV',
   'LICENSE_PUBLIC_KEY',
   'APP_VERSION',
-  'MONGODB_URI'
+  'MONGODB_URI',
+  'SEED_PROFILE'
 ];
 
 export interface TestServer {
