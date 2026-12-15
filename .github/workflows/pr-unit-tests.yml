@@ -1,0 +1,14 @@
+# Runs the unit tests on every pull request into main, and again on each new commit pushed to it.
+# Branch protection on main requires this check ("tests / Unit tests") to pass before a merge.
+name: PR unit tests
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/unit-tests.yml

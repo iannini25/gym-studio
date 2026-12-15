@@ -1,0 +1,54 @@
+# Stage 3 of the pipeline. Runs only after "Main unit tests" passes (every test passed and coverage is
+# 100%), on the same commit. Smoke tests run first; regression tests run only if smoke passes.
+#
+# PLACEHOLDER: the smoke and regression suites are not written yet. Replace the placeholder steps
+# with the real suites when they are added, and publish their results to $GITHUB_STEP_SUMMARY.
+name: Smoke and regression
+
+on:
+  workflow_run:
+    workflows: [Main unit tests]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke tests
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Run smoke tests (placeholder)
+        run: |
+          echo "::notice title=Smoke tests::No smoke tests are defined yet. This stage passes until they are added."
+          {
+            echo "## Smoke tests"
+            echo
+            echo "⏳ Not implemented yet: this placeholder passes. Commit: \`${{ github.event.workflow_run.head_sha || github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  regression:
+    name: Regression tests
+    needs: smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Run regression tests (placeholder)
+        run: |
+          echo "::notice title=Regression tests::No regression tests are defined yet. This stage passes until they are added."
+          {
+            echo "## Regression tests"
+            echo
+            echo "⏳ Not implemented yet: this placeholder passes. Commit: \`${{ github.event.workflow_run.head_sha || github.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

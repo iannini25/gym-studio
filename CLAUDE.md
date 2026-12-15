@@ -39,7 +39,20 @@ Run these from the repo root. Each package has its own `node_modules`, so run `n
 | Run built API | `npm run start:api` |
 | License keygen / sign (retired model; removed in milestone 6.6) | `npm --prefix api run license:keygen` / `npm --prefix api run license:sign` |
 
-**Validation = build + UI lint + test type-check + `npm run test:coverage`.** CI (`.github/workflows/ci.yml`) runs all four on every push and pull request (Node 24, Ubuntu) and uploads the coverage report as the `api-coverage` artifact.
+**Validation = build + UI lint + test type-check + `npm run test:coverage`.** Run all four locally before pushing; CI runs them too (Node 24, Ubuntu).
+
+### CI pipeline (`.github/workflows/`)
+
+The workflows run in this order:
+
+| Workflow | Runs when | What it does |
+| --- | --- | --- |
+| **Build** (`build.yml`) | Every push to any branch | Compiles the API, the UI, and the API tests, and lints the UI. Errors and lint findings appear as annotations; the summary shows each step's result. |
+| **PR unit tests** (`pr-unit-tests.yml`) | Every pull request into `main`, and each new commit pushed to it | Runs the full API suite with the 100% coverage gate. Branch protection on `main` should require its check, `tests / Unit tests`, before merging. |
+| **Main unit tests** (`main-unit-tests.yml`) | After Build passes for a push to `main` (a merge) | Runs the same suite on that commit. If Build failed, this run fails without testing, so the next stage stays off. |
+| **Smoke and regression** (`smoke-regression.yml`) | After Main unit tests passes | Smoke tests, then regression tests. **Both are placeholders until those suites are written**; replace the placeholder steps there. |
+
+`unit-tests.yml` is the shared test job both unit-test workflows call. Its summary page shows the totals, known defects, results by file, each failed test with its error, and the coverage table (written by `api/scripts/ci-summary.mjs`). Failing tests are also annotated, and the results and coverage report are uploaded as the `api-test-results` artifact. Every workflow can also be started by hand (`workflow_dispatch`), except the PR one.
 
 ### Test coverage rule (mandatory)
 

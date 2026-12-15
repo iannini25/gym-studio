@@ -35,7 +35,7 @@ Do not infer scope from memory or from unrelated docs alone. The roadmap is the 
 - Payment processing remains explicitly deferred to Phase 7. Do not implement payment collection, card tokenization, recurring billing, settlement, or revenue reconciliation unless the task explicitly targets the final Phase 7 work.
 - Keep the current no-payment architecture intact. Any feature work should preserve the existing membership lifecycle semantics and offline/manual payment confirmation patterns.
 - Phase ordering matters more than feature richness. If there is a next phase, implement only that phase’s slice instead of broadening scope prematurely.
-- Validation is build + UI lint + test type-check + `npm run test:coverage` (Vitest; integration tests in `api/test/integration/`, unit tests in `api/test/unit/`). CI runs all four on every push and pull request. The integration tests are black-box (they start the real API against a temp data dir and use HTTP only) and are the parity baseline for milestones 6.1–6.3: they must keep passing unchanged. See `CLAUDE.md` for how the tests work.
+- Validation is build + UI lint + test type-check + `npm run test:coverage` (Vitest; integration tests in `api/test/integration/`, unit tests in `api/test/unit/`). CI runs them as a pipeline: Build (every push) → Main unit tests (after a merge to main) → Smoke and regression (placeholders), plus PR unit tests on pull requests into main. See "CI pipeline" in `CLAUDE.md`. The integration tests are black-box (they start the real API against a temp data dir and use HTTP only) and are the parity baseline for milestones 6.1–6.3: they must keep passing unchanged. See `CLAUDE.md` for how the tests work.
 - **100% test coverage is mandatory for API code** (lines, statements, functions, and branches; enforced by `api/.c8rc.json` and CI). Write the tests in the same change as the code, covering success, validation errors, authorization failures, 404s, and each route's failure path. Never lower the thresholds or add exclusions. Use `/* c8 ignore */` only for genuinely unreachable code, with a comment saying why. Tests must never touch `database/data/`. The UI comes under the same rule once its test tooling is added (the next work item).
 - **Tenant isolation is non-negotiable** (from milestone 6.3): the tenant comes from the server session or URL slug, never the request body. Tenant-owned repository methods take a `TenantContext`. Every tenant-scoped endpoint has a cross-tenant isolation test. Platform users never read tenant member data. Demo reset and seed operations only touch demo tenants.
 - **Persistence decoupling** (from milestone 6.1): business logic, routes, and jobs use repository ports only. Database driver, NeDB, or SQL code lives only in `infrastructure/persistence/<adapter>/`.
@@ -108,7 +108,7 @@ Run from the repository root unless a command explicitly changes directory:
 | API tests without coverage | `npm test` |
 | Type-check the tests | `npm run typecheck:test --prefix api` |
 
-CI (`.github/workflows/ci.yml`) runs the build, UI lint, the test type-check, and the API tests with the 100% coverage gate on every push and pull request.
+CI (`.github/workflows/`): **Build** compiles and lints on every push; **PR unit tests** runs the API suite with the 100% coverage gate on pull requests into main; **Main unit tests** runs it after Build passes on main; **Smoke and regression** (placeholders for now) runs after that passes.
 
 ## Final rule for contributions
 

@@ -34,3 +34,6 @@ Thumbs.db
 
 # Test coverage output
 api/coverage/
+
+# Test results
+api/test-results/
