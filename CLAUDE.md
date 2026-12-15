@@ -36,6 +36,7 @@ Run these from the repo root. Each package has its own `node_modules`, so run `n
 
 | Purpose | Command |
 | --- | --- |
+| **Run everything locally (UI + API + data)** | `npm start` (dev seed) / `npm start -- -demo` / `npm start -- -docker [-demo]`; add `-reset` to reseed. Also `.\run` / `./run.sh` with the same flags. Runner: `scripts/run.mjs` |
 | Build API + UI | `npm run build` |
 | Build one side | `npm run build:api` / `npm run build:ui` |
 | Lint UI (oxlint) | `npm run lint --prefix ui` |
@@ -104,7 +105,7 @@ Helpers and rules:
 
 For a one-off manual smoke test, start the API the same way: set `DATA_DIR=<temp dir>`, `PORT=5150`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` (12+ chars), then use curl. Authenticated mutations need the session cookie plus the `X-CSRF-Token` header returned by `/api/auth/login` or `/api/auth/me`.
 
-The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_EMAIL`/`ADMIN_PASSWORD` bootstrap the first admin. Other env vars: `UI_ORIGINS` (CORS allowlist, credentials enabled), `STUDIO_ID`, `NODE_ENV`, `LICENSE_PUBLIC_KEY`, `APP_VERSION`.
+The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_EMAIL`/`ADMIN_PASSWORD` bootstrap the first admin. Other env vars: `SEED_PROFILE` (`dev` or `demo`, default `demo`: the seed folder), `UI_ORIGINS` (CORS allowlist, credentials enabled), `STUDIO_ID`, `NODE_ENV`, `LICENSE_PUBLIC_KEY`, `APP_VERSION`.
 
 ## Architecture: current vs. target
 
@@ -116,7 +117,7 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
   - The tenant comes from the server session or the URL slug, never from the request body.
   - Every tenant-scoped endpoint needs a cross-tenant isolation test (from 6.3).
 - `api/src/db.ts` is the source of truth for collections, unique indexes, seeding, and reset until 6.1 moves this behind the NeDB adapter. To add a collection, add its datastore and indexes there. If the collection holds member data, also handle it in seed reset (`routes/seed.ts`), member deletion, and the admin export (`routes/support.ts`). After 6.3, it must also go into tenant export, tenant deletion, and the isolation suite.
-- Seed data lives in `database/seeds/*.json`. `database/data/*.db` is generated runtime state: never treat it as seed data and never commit it.
+- Seed data lives in `database/seeds/<profile>/*.json`: `dev/` (small, one member per lifecycle state) and `demo/` (the full set, used by the tests and when `SEED_PROFILE` is unset). `db.ts` reads the folder through `getSeedProfile()`. Tests count the demo seed, so changing `demo/` means updating them. `database/data/**/*.db` is generated runtime state (`npm start` uses `database/data/<profile>/`): never treat it as seed data and never commit it.
 
 ### API (`api/src`)
 - `server.ts` mounts each router under `/api/<name>`. Route paths are relative to the mount point. On startup it also runs `processMembershipLifecycle()`, then repeats it every 60s to reconcile scheduled pauses, tier changes, and cancellations (`membership.ts` → `reconcileMemberLifecycle`).
@@ -138,7 +139,7 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
 ### Deployment (`deployment/`)
 Single-host Docker Compose reference: an API image plus an nginx UI image that proxies `/api`. The Node scripts are `install.mjs` (first-run), `backup.mjs`, `update.mjs`, and `images.mjs` (signed air-gapped bundles), plus `api/scripts/data-maintenance.mjs`, which does hash-verified NeDB backup and restore. The runbook is `docs/phase6-customer-deployment.md`.
 
-All of this belongs to the **retired self-hosted model**. Don't extend it; 6.6 replaces it with vendor hosting (containers plus PostgreSQL) and removes the customer installer, air-gapped bundles, and NeDB scripts. Docker has not been available in past implementation environments, so the Compose flows are unverified, and milestone 6.2 needs Docker or a `DATABASE_URL` for PostgreSQL.
+All of this belongs to the **retired self-hosted model**. Don't extend it; 6.6 replaces it with vendor hosting (containers plus PostgreSQL) and removes the customer installer, air-gapped bundles, and NeDB scripts. Its customer Compose flows are unverified. The separate local stack `compose.local.yaml` (`npm start -- -docker`) reuses `deployment/api.Dockerfile` and `deployment/ui.Dockerfile`, so 6.6 must keep or move those two files. Milestone 6.2 adds its PostgreSQL service there.
 
 ## Scope rules
 

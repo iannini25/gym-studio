@@ -16,8 +16,8 @@ deployment/*.pem
 deployment/*license*.json
 
 # Document Database dynamic runtime files (seeds in database/seeds/ are tracked)
-database/data/*.db
-database/data/*.db~
+database/data/**/*.db
+database/data/**/*.db~
 
 # Logs
 logs/

@@ -1,0 +1,48 @@
+# Local stack for `npm start -- -docker [-dev|-demo]` (scripts/run.mjs), which passes SEED_PROFILE
+# and runs one Compose project per profile (gym-studio-dev, gym-studio-demo), so each profile keeps
+# its own data volume. For local development and demos only: not a production deployment.
+#
+# The data store is NeDB inside the API container (a volume at /data). Milestone 6.2 adds a
+# PostgreSQL service here.
+services:
+  api:
+    image: gym-studio-api:local
+    build:
+      context: .
+      dockerfile: deployment/api.Dockerfile
+    environment:
+      # development: the retired license model would deny admin writes in production without a key.
+      NODE_ENV: development
+      PORT: 5000
+      DATA_DIR: /data
+      SEED_PROFILE: ${SEED_PROFILE:-dev}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@studio.test}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-local-admin-password}
+      # Browsers send Origin on same-origin POSTs, so the UI's own address must be allowed.
+      UI_ORIGINS: http://localhost:${UI_PORT:-8080},http://127.0.0.1:${UI_PORT:-8080}
+    volumes:
+      - data:/data
+    expose:
+      - "5000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  ui:
+    image: gym-studio-ui:local
+    build:
+      context: .
+      dockerfile: deployment/ui.Dockerfile
+      args:
+        VITE_API_URL: /api
+    ports:
+      - "127.0.0.1:${UI_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  data:

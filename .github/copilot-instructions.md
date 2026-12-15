@@ -27,7 +27,7 @@ Do not infer scope from memory or from unrelated docs alone. The roadmap is the 
   - `ui/` is a React + TypeScript SPA.
 - **Commercial direction (2026-12-14):** The product is a vendor-operated **multi-tenant SaaS**. Each studio business is a tenant with one or more locations and sees only its own data. All tenants share one PostgreSQL database behind loosely coupled repository ports. Tenants get staff seats, and sales can create unlimited expiring demo tenants. The self-hosted model (offline license files, installer, air-gapped bundles) is retired.
 - The database in the current codebase is still NeDB, single studio, accessed directly from routes and services. `api/src/db.ts` is the source of truth for persistent collections and seed initialization until milestone 6.1 moves this behind a NeDB adapter.
-- `database/data/` stores runtime `.db` files. `database/seeds/` contains seed JSON used to initialize a clean demo state, and becomes demo-tenant templates in milestone 6.5. Never treat `.db` files as source-of-truth seed data.
+- `database/data/` stores runtime `.db` files. `database/seeds/dev/` (small, one member per lifecycle state) and `database/seeds/demo/` (the full set; default, and what tests count) contain seed JSON used to initialize a clean state, chosen by `SEED_PROFILE`; `database/seeds/` as a whole and becomes demo-tenant templates in milestone 6.5. Never treat `.db` files as source-of-truth seed data.
 - `docs/solution-architecture.md` describes the target multi-tenant PostgreSQL design. Phase 6 milestones migrate toward it step by step. Don't assume a step exists until `PROGRESS.md` says it is done.
 
 ## Current implementation constraints
@@ -104,6 +104,7 @@ Run from the repository root unless a command explicitly changes directory:
 | Lint UI | `npm run lint --prefix ui` |
 | Run API in watch mode | `npm run dev:api` |
 | Run UI dev server | `npm run dev:ui` |
+| Run UI + API + data in one command | `npm start` (dev seed), `npm start -- -demo`, `npm start -- -docker [-demo]`, add `-reset` to reseed (`scripts/run.mjs`) |
 | Start built API | `npm run start:api` |
 | All tests + 100% coverage gates (what CI runs) | `npm run test:coverage` |
 | All tests without coverage | `npm test` (or `npm run test:api` / `npm run test:ui`) |

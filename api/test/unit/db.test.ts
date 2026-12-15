@@ -154,3 +154,47 @@ describe('resetDb', () => {
     expect(await db.maintenanceTicketsDb.countAsync({})).toBe(2);
   });
 });
+
+describe('seed profiles', () => {
+  afterEach(() => {
+    delete process.env.SEED_PROFILE;
+  });
+
+  it('uses the demo profile when SEED_PROFILE is unset or blank', () => {
+    expect(db.getSeedProfile()).toBe('demo');
+    process.env.SEED_PROFILE = '  ';
+    expect(db.getSeedProfile()).toBe('demo');
+  });
+
+  it('accepts dev and demo, ignoring surrounding spaces', () => {
+    process.env.SEED_PROFILE = ' dev ';
+    expect(db.getSeedProfile()).toBe('dev');
+    process.env.SEED_PROFILE = 'demo';
+    expect(db.getSeedProfile()).toBe('demo');
+  });
+
+  it.each(['prod', '../demo', 'DEV'])('rejects SEED_PROFILE=%s', (profile) => {
+    process.env.SEED_PROFILE = profile;
+    expect(() => db.getSeedProfile()).toThrow('SEED_PROFILE must be one of: dev, demo');
+  });
+
+  it('refuses to start with an unknown SEED_PROFILE', async () => {
+    process.env.SEED_PROFILE = 'prod';
+    await expect(db.initDb()).rejects.toThrow('SEED_PROFILE must be one of: dev, demo');
+  });
+
+  it('seeds and counts from database/seeds/dev/ with the dev profile', async () => {
+    process.env.SEED_PROFILE = 'dev';
+    expect(db.getDefaultSeedCounts()).toEqual({ members: 7, studios: 1 });
+    await db.seedDefaultData();
+    expect(await db.studioDb.findOneAsync({})).toMatchObject({ name: 'DEV LOCAL STUDIO' });
+    expect(await db.membersDb.findOneAsync({ id: 'MEM-2001' })).toMatchObject({ email: 'alex@dev.test' });
+    expect(await db.classesDb.countAsync({})).toBe(3);
+
+    // A reset reseeds from the profile the API runs with.
+    await db.membersDb.removeAsync({}, { multi: true });
+    await db.resetDb();
+    expect(await db.membersDb.countAsync({})).toBe(7);
+    expect(await db.membersDb.findOneAsync({ id: 'MEM-1001' })).toBeNull();
+  });
+});
