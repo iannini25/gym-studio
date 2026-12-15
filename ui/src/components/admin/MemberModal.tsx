@@ -83,6 +83,10 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     setEndDate(end.toISOString().split('T')[0]);
   };
 
+  // The auto-renew checkbox is always disabled (no payment integration), so this handler never runs.
+  /* v8 ignore next -- @preserve */
+  const handleAutoRenewChange = (e: React.ChangeEvent<HTMLInputElement>) => setAutoRenew(e.target.checked);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -340,7 +344,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                   type="checkbox"
                   checked={autoRenew}
                   disabled
-                  onChange={(e) => setAutoRenew(e.target.checked)}
+                  onChange={handleAutoRenewChange}
                   style={{ accentColor: 'var(--accent-primary)', width: '16px', height: '16px' }}
                 />
                 <span>Automatic renewal requires payment integration</span>

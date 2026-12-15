@@ -1,18 +1,20 @@
-// Writes the API test results and coverage as Markdown to the GitHub Actions job summary
-// (GITHUB_STEP_SUMMARY), or to stdout when run locally.
+// Writes a package's test results and coverage as Markdown to the GitHub Actions job summary
+// (GITHUB_STEP_SUMMARY), or to stdout when run locally. Run it from the package directory (api/ or ui/);
+// file paths are shown relative to it.
 //
-// Usage: node scripts/ci-summary.mjs <vitest-json-results> <c8-coverage-summary.json>
+// Usage: node ../scripts/ci-summary.mjs <vitest-json-results> <coverage-summary.json> <title>
+//   <title> is "API" or "UI"; the artifact with the full report is named "<title lowercased>-test-results".
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-const [resultsPath = 'test-results/results.json', coveragePath = 'coverage/coverage-summary.json'] = process.argv.slice(2);
+const [resultsPath = 'test-results/results.json', coveragePath = 'coverage/coverage-summary.json', title = 'API'] = process.argv.slice(2);
+const artifact = `${title.toLowerCase()}-test-results`;
 const lines = [];
 const out = (line = '') => lines.push(line);
-const apiRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
-const relative = (file) => path.relative(apiRoot, file).replace(/\\/g, '/');
+const relative = (file) => path.relative(process.cwd(), file).replace(/\\/g, '/');
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
-out('## API test results');
+out(`## ${title} test results`);
 out();
 
 if (!existsSync(resultsPath)) {
@@ -81,7 +83,7 @@ if (!existsSync(resultsPath)) {
   out();
 }
 
-out('## API coverage');
+out(`## ${title} coverage`);
 out();
 if (!existsSync(coveragePath)) {
   out('No coverage report was produced. See the step log.');
@@ -101,7 +103,7 @@ if (!existsSync(coveragePath)) {
     out(`| \`${relative(file)}\` | ${metrics.map((metric) => cell(entry[metric])).join(' | ')} |`);
   }
   out();
-  out(`${files.length} source files measured${incomplete.length ? `; ${incomplete.length} below 100% are listed above` : ''}. The full HTML report is in the \`api-coverage\` artifact.`);
+  out(`${files.length} source files measured${incomplete.length ? `; ${incomplete.length} below 100% are listed above` : ''}. The full HTML report is in the \`${artifact}\` artifact.`);
 }
 
 const markdown = `${lines.join('\n')}\n`;

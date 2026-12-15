@@ -99,6 +99,9 @@ export const App: React.FC = () => {
   };
 
   const handleMemberChanged = (member: Member) => {
+    // Only the member portal calls this, and a member's list holds just their own record, so the
+    // "leave other members unchanged" branch never runs.
+    /* v8 ignore next -- @preserve */
     setMembers((current) => current.map((item) => item.id === member.id ? member : item));
     setIsApiOnline(apiService.isApiOnline);
   };

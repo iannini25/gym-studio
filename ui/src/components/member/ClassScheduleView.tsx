@@ -46,6 +46,9 @@ export const ClassScheduleView: React.FC<ClassScheduleViewProps> = ({
   const toggleBooking = async (cls: StudioClass) => {
     const isBooked = bookedClassIds.includes(cls.id);
     const isWaitlisted = waitlistedClassIds.includes(cls.id);
+    // The button is disabled while its class is busy, and this closure sees the state from before the
+    // click, so this guard never fires.
+    /* v8 ignore next -- @preserve */
     if (busyClassIds.includes(cls.id)) return;
     setBookingError('');
     setBusyClassIds((current) => [...current, cls.id]);

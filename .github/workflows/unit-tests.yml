@@ -1,6 +1,7 @@
 # Shared definition of the unit test job, called by "PR unit tests" and "Main unit tests".
-# Runs every API test (integration + unit) under the 100% coverage gate (api/.c8rc.json), and
-# publishes the results and coverage to the job summary and as artifacts.
+# Runs every API test (integration + unit) and every UI test, each under its 100% coverage gate
+# (api/.c8rc.json and ui/vitest.config.ts), and publishes the results and coverage to the job summary
+# and as artifacts. The job name stays "Unit tests": branch protection requires "tests / Unit tests".
 name: Unit tests (shared)
 
 on:
@@ -28,12 +29,18 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: api/package-lock.json
+          cache-dependency-path: |
+            api/package-lock.json
+            ui/package-lock.json
 
       - name: Install API dependencies
         run: npm ci --prefix api
 
+      - name: Install UI dependencies
+        run: npm ci --prefix ui
+
       - name: Run API tests with the 100% coverage gate
+        id: api_tests
         working-directory: api
         # default: readable log; github-actions: failure annotations; json: input for the summary.
         run: >-
@@ -41,12 +48,27 @@ jobs:
           --reporter=default --reporter=github-actions --reporter=json
           --outputFile.json=test-results/results.json
 
-      - name: Publish test results and coverage to the summary
+      - name: Publish API results and coverage to the summary
         if: ${{ always() }}
         working-directory: api
-        run: node scripts/ci-summary.mjs test-results/results.json coverage/coverage-summary.json
+        run: node ../scripts/ci-summary.mjs test-results/results.json coverage/coverage-summary.json API
 
-      - name: Upload test results and coverage report
+      # Runs even when the API tests failed, so one run reports both.
+      - name: Run UI tests with the 100% coverage gate
+        id: ui_tests
+        if: ${{ !cancelled() }}
+        working-directory: ui
+        run: >-
+          npm run test:coverage --
+          --reporter=default --reporter=github-actions --reporter=json
+          --outputFile.json=test-results/results.json
+
+      - name: Publish UI results and coverage to the summary
+        if: ${{ always() }}
+        working-directory: ui
+        run: node ../scripts/ci-summary.mjs test-results/results.json coverage/coverage-summary.json UI
+
+      - name: Upload API test results and coverage report
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
@@ -55,5 +77,16 @@ jobs:
             api/test-results/
             api/coverage/
             !api/coverage/tmp/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload UI test results and coverage report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-test-results
+          path: |
+            ui/test-results/
+            ui/coverage/
           if-no-files-found: ignore
           retention-days: 14
