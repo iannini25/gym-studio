@@ -6,12 +6,12 @@ Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./p
 
 Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm test` (Vitest API integration suite in `api/test/`) and `npm run typecheck:test --prefix api`. CI: `.github/workflows/ci.yml`.
 
-Last updated: 2026-12-14 (milestone 6.0: API integration suite and CI workflow added; passes locally; CI not yet run on GitHub)
+Last updated: 2026-12-14 (milestone 6.0 done: API integration suite and CI workflow; first CI run green)
 
 ## Next session: start here
 
-1. **Finish milestone 6.0:** push the branch and confirm the `CI` workflow passes on GitHub. That is 6.0's done-when ("the suite passes on the current NeDB code in CI"). It has only been run locally so far.
-2. Then start **6.1 (repository ports)**. The 6.0 suite is the parity baseline: it must pass *unchanged* after 6.1. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
+1. Milestone 6.0 is done; its CI passed on branch `phase6/6.0-test-harness-ci`. Merge that branch to `main` if it isn't merged yet.
+2. Start **6.1 (repository ports)**. The 6.0 suite is the parity baseline: it must pass *unchanged* after 6.1. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
 
 The milestone table is in [roadmap §8](./product%20requirement/07_iterative_implementation_roadmap.md). The target design is in [Pillar 8 v2.0.0](./product%20requirement/08_saas_platform_multitenancy.md) and [solution architecture §5.1, §7.4, §7.5, §21](./docs/solution-architecture.md). Do not start multi-tenancy (6.3) or PostgreSQL (6.2) before 6.0 and 6.1 are green. Milestone 6.2 needs a PostgreSQL instance: Docker, or a `DATABASE_URL`. As of 2026-12-14 the development machine has Docker Desktop 29.10 (WSL2 backend, Compose v5.8), Node 24.5, npm 11.10, Git 2.53, and GitHub CLI 2.106. A throwaway `postgres:17` container started and ran queries, including enabling RLS on a table. No project Compose file for PostgreSQL exists yet.
 
@@ -48,7 +48,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 | 3 | Studio offerings, scheduling and retail | **First slice only:** booking, waitlist, and capacity promotion on *seeded* classes. No API to create or edit classes or offerings, no schedule templates, instructors, zone locking, recovery booking, or PT credits. Depth is in the roadmap §8.1 backlog |
 | 4 | Facility maintenance and IoT | **First slice only:** read-only seeded asset list and a maintenance ticket workflow. No asset create/edit, preventive maintenance schedules, escalation, hygiene logs, or turnstile integration. Depth is in the roadmap §8.1 backlog |
 | 5 | Cross-gym network and perks | **First slice only:** static `partnerGyms`, `merchantPerks`, and `loyaltySummary` JSON on the studio record (admin-edited, display-only). No reciprocity rules, roaming checks, usage or points ledger, referrals, or redemption. Depth is in the roadmap §8.1 backlog |
-| 6 | **SaaS platform, multi-tenancy & demo tenants** (re-scoped 2026-12-14) | **6.0 in progress:** API suite and CI workflow added and passing locally; awaiting the first green CI run. 6.1–6.6 not started. Milestones 6.0–6.6 are in the roadmap §8. The earlier self-hosted Phase 6 work (installer, offline license, air-gapped bundles, NeDB backup/update helpers) is **superseded**. Its useful behaviors carry forward (caps → plan limits, license-expiry restriction → tenant suspension, export, diagnostics, and branding → per tenant) and the rest is removed in 6.6 |
+| 6 | **SaaS platform, multi-tenancy & demo tenants** (re-scoped 2026-12-14) | **6.0 done** (2026-12-14): API integration suite and CI, green in GitHub Actions. 6.1–6.6 not started. Milestones 6.0–6.6 are in the roadmap §8. The earlier self-hosted Phase 6 work (installer, offline license, air-gapped bundles, NeDB backup/update helpers) is **superseded**. Its useful behaviors carry forward (caps → plan limits, license-expiry restriction → tenant suspension, export, diagnostics, and branding → per tenant) and the rest is removed in 6.6 |
 | 7 | Payment processing and automated billing (final phase) | Deferred. Now also covers platform subscription billing of tenants. Provider selection, credentials, and PCI/compliance readiness are not yet defined |
 
 ## Done
@@ -65,7 +65,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 ## Known gaps and next steps
 
 1. **Phase 6 (SaaS) work, in order:**
-   - **6.0** Test harness and CI. Built and passing locally (2026-12-14); needs its first green run in GitHub Actions.
+   - **6.0** Test harness and CI. **Done** 2026-12-14.
    - **6.1** Repository ports. NeDB is imported directly by routes, `membership.ts`, `license.ts`, and `branding.ts`.
    - **6.2** PostgreSQL adapter and contract suite.
    - **6.3** Multi-tenancy and isolation suite. Today there is one studio record, a global `config`, and global users.
@@ -97,7 +97,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 - The suite catches regressions: disabling the missing-CSRF-token check failed 2 tests; disabling the expired/unlicensed admin-write restriction failed 14. Both mutations were reverted (`src/` unchanged).
 - The real `database/data/` files were unchanged after the suite ran (timestamps compared). No temp data dirs or API processes were left behind.
 - `npm test` passes when started from both `c:\` and `C:\` working directories.
-- **Not verified:** the workflow has not run on GitHub (not pushed), and the suite has not been run on Linux.
+- GitHub Actions run [49456328130](https://github.com/palkalaiselvand/gym-studio/actions/runs/49456328130) on commit `6396446` (Ubuntu, Node 24): every step passed (install, build, UI lint, test type-check, API suite). This meets 6.0's done-when. Per-test counts in CI were not read: the job logs need GitHub sign-in.
 
 ## Scope note (2026-12-14, SaaS re-scope)
 
