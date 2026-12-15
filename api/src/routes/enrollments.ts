@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { enrollmentsDb, membersDb, usersDb } from '../db.js';
-import { createMemberAccount, optionalAuth, startSession } from '../auth.js';
+import { repositories, unitOfWork } from '../application/persistence.js';
+import { createMemberAccount, optionalAuth, startSession, tenantContext } from '../auth.js';
 import { formatMoney, getBranding } from '../branding.js';
 import { reserveMemberCapacity } from '../license.js';
 import type { Member, MembershipTier } from '../types.js';
@@ -167,12 +167,13 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'A parent or guardian must provide their name and typed co-signature' });
     }
 
+    const ctx = tenantContext(req);
     const normalizedEmail = email.trim().toLocaleLowerCase();
-    const existingMembers: Member[] = await membersDb.findAsync({});
+    const existingMembers: Member[] = await repositories().members.list(ctx);
     if (existingMembers.some((member) => member.email.trim().toLocaleLowerCase() === normalizedEmail)) {
       return res.status(409).json({ success: false, error: 'This email address is already registered' });
     }
-    if (await usersDb.findOneAsync({ email: normalizedEmail })) {
+    if (await repositories().users.findByEmail(ctx, normalizedEmail)) {
       return res.status(409).json({ success: false, error: 'An account already exists for this email address' });
     }
 
@@ -191,7 +192,7 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
     const flagged = PARQ_FIELDS.some((field) => parqResponses[field] === true);
     const waiverHash = createHash('sha256').update(`${WAIVER_VERSION}\n${WAIVER_TEXT}`).digest('hex');
     const endDate = addOneMonth(startDate);
-    const branding = await getBranding();
+    const branding = await getBranding(ctx);
     const contractTerms = `You selected the ${plan.name} plan at ${formatMoney(plan.monthlyPrice, branding)} per month, beginning ${startDate}. This is a plan selection only. No payment method has been collected, no charge will be made, and your membership will remain pending until payment setup and studio activation are completed.`;
     const contractSnapshot = {
       memberId,
@@ -246,7 +247,7 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
 
     let releaseMemberCapacity: (() => void) | null;
     try {
-      releaseMemberCapacity = await reserveMemberCapacity();
+      releaseMemberCapacity = await reserveMemberCapacity(ctx);
     } catch (error) {
       console.error('Unable to verify member capacity before enrollment', error);
       return res.status(503).json({
@@ -261,58 +262,64 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
       });
     }
 
-    let userId = '';
-    try {
-      userId = await createMemberAccount(normalizedEmail, password, memberId);
-      await membersDb.insertAsync(member);
-      releaseMemberCapacity();
-      await enrollmentsDb.insertAsync({
-        id,
-        memberId,
-        studioId: process.env.STUDIO_ID || 'apex-main',
-        channel,
-        planId: plan.id,
-        status: 'PENDING_PAYMENT',
-        waiver: {
-          version: WAIVER_VERSION,
-          signedAt,
-          signer,
-          contentHash: waiverHash,
-          signatureHash: waiverSignatureHash
-        },
-        healthScreening: { flagged, physicianClearanceRequired: flagged, completedAt: signedAt },
-        identityReview: {
-          status: duplicateReviewRequired ? 'REVIEW_REQUIRED' : 'UNVERIFIED',
-          duplicateCandidateMemberIds: possibleDuplicates.map((candidate) => candidate.id)
-        },
-        contract: {
-          signedAt,
-          signer,
-          snapshot: contractSnapshot,
-          contentHash: contractHash,
-          guardian: isMinor
-            ? {
-                signer: guardianName.trim(),
-                signedAt,
-                signatureHash: createHash('sha256').update(`${guardianName.trim()}\n${signedAt}\n${contractHash}`).digest('hex')
-              }
-            : null
-        },
-        payment: { status: 'NOT_CONFIGURED' },
-        walletPass: { status: 'NOT_PROVISIONED' },
-        createdAt: signedAt
-      });
-    } catch (error) {
-      releaseMemberCapacity();
-      await membersDb.removeAsync({ id: memberId }, {});
-      await enrollmentsDb.removeAsync({ id }, {});
-      if (userId) await usersDb.removeAsync({ id: userId }, {});
-      throw error;
-    }
+    const release = releaseMemberCapacity;
+    // The account, member, and enrollment are written together. NeDB cannot roll back a unit of work,
+    // so a failure removes whatever was already written.
+    const userId = await unitOfWork().run(ctx, async (repos) => {
+      let createdUserId = '';
+      try {
+        createdUserId = await createMemberAccount(ctx, repos.users, normalizedEmail, password, memberId);
+        await repos.members.insert(ctx, member);
+        release();
+        await repos.enrollments.insert(ctx, {
+          id,
+          memberId,
+          studioId: process.env.STUDIO_ID || 'apex-main',
+          channel,
+          planId: plan.id,
+          status: 'PENDING_PAYMENT',
+          waiver: {
+            version: WAIVER_VERSION,
+            signedAt,
+            signer,
+            contentHash: waiverHash,
+            signatureHash: waiverSignatureHash
+          },
+          healthScreening: { flagged, physicianClearanceRequired: flagged, completedAt: signedAt },
+          identityReview: {
+            status: duplicateReviewRequired ? 'REVIEW_REQUIRED' : 'UNVERIFIED',
+            duplicateCandidateMemberIds: possibleDuplicates.map((candidate) => candidate.id)
+          },
+          contract: {
+            signedAt,
+            signer,
+            snapshot: contractSnapshot,
+            contentHash: contractHash,
+            guardian: isMinor
+              ? {
+                  signer: guardianName.trim(),
+                  signedAt,
+                  signatureHash: createHash('sha256').update(`${guardianName.trim()}\n${signedAt}\n${contractHash}`).digest('hex')
+                }
+              : null
+          },
+          payment: { status: 'NOT_CONFIGURED' },
+          walletPass: { status: 'NOT_PROVISIONED' },
+          createdAt: signedAt
+        });
+        return createdUserId;
+      } catch (error) {
+        release();
+        await repos.members.delete(ctx, memberId);
+        await repos.enrollments.delete(ctx, id);
+        if (createdUserId) await repos.users.delete(ctx, createdUserId);
+        throw error;
+      }
+    });
 
     const csrfToken = req.authUser
       ? req.authSession!.csrfToken
-      : await startSession(userId, res);
+      : await startSession(ctx, userId, res);
     return res.status(201).json({
       success: true,
       data: {

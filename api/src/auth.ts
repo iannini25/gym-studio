@@ -5,8 +5,11 @@ import {
   timingSafeEqual
 } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { sessionsDb, usersDb } from './db.js';
+import { repositories, type SessionRecord, type UserRepository } from './application/persistence.js';
+import { anonymousContext, userContext, type TenantContext, type UserRole } from './application/tenancy.js';
 import { getLicense, type LicenseConfig, type LicenseFeature } from './license.js';
+
+export type { UserRole } from './application/tenancy.js';
 
 function deriveKey(password: string, salt: Buffer, keyLength: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -19,21 +22,12 @@ function deriveKey(password: string, salt: Buffer, keyLength: number): Promise<B
 const SESSION_COOKIE = 'gym_session';
 const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
 
-export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
-
 export interface AuthenticatedUser {
   id: string;
   email: string;
   role: UserRole;
   memberId: string | null;
   studioId: string;
-}
-
-interface SessionRecord {
-  tokenHash: string;
-  csrfToken: string;
-  userId: string;
-  expiresAt: string;
 }
 
 declare global {
@@ -43,6 +37,14 @@ declare global {
       authSession?: SessionRecord;
     }
   }
+}
+
+/**
+ * The tenant context of a request: the signed-in user's, or the anonymous one for public routes.
+ * Milestone 6.1 has one default tenant; 6.3 takes the tenant from the session or the public URL slug.
+ */
+export function tenantContext(req: Request): TenantContext {
+  return req.authUser ? userContext(req.authUser) : anonymousContext();
 }
 
 function tokenHash(token: string): string {
@@ -68,12 +70,18 @@ export async function verifyPassword(password: string, storedHash: string): Prom
   return timingSafeEqual(actual, expected);
 }
 
-export async function createMemberAccount(email: string, password: string, memberId: string): Promise<string> {
+export async function createMemberAccount(
+  ctx: TenantContext,
+  users: UserRepository,
+  email: string,
+  password: string,
+  memberId: string
+): Promise<string> {
   const normalizedEmail = email.trim().toLowerCase();
-  const existing = await usersDb.findOneAsync({ email: normalizedEmail });
+  const existing = await users.findByEmail(ctx, normalizedEmail);
   if (existing) throw new Error('An account already exists for this email address');
   const id = `USR-${randomBytes(16).toString('hex')}`;
-  await usersDb.insertAsync({
+  await users.insert(ctx, {
     id,
     email: normalizedEmail,
     passwordHash: await hashPassword(password),
@@ -94,11 +102,11 @@ function setSessionCookie(res: Response, token: string): void {
   );
 }
 
-export async function startSession(userId: string, res: Response): Promise<string> {
+export async function startSession(ctx: TenantContext, userId: string, res: Response): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   const csrfToken = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS).toISOString();
-  await sessionsDb.insertAsync({ tokenHash: tokenHash(token), csrfToken, userId, expiresAt });
+  await repositories().sessions.insert(ctx, { tokenHash: tokenHash(token), csrfToken, userId, expiresAt });
   setSessionCookie(res, token);
   return csrfToken;
 }
@@ -130,16 +138,19 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       res.status(401).json({ success: false, error: 'Authentication required' });
       return;
     }
-    const session: SessionRecord | null = await sessionsDb.findOneAsync({ tokenHash: tokenHash(token) });
+    // The session identifies the user, and through the user the tenant (one default tenant until 6.3).
+    const ctx = anonymousContext();
+    const { sessions, users } = repositories();
+    const session = await sessions.findByTokenHash(ctx, tokenHash(token));
     if (!session || Date.parse(session.expiresAt) <= Date.now()) {
-      if (session) await sessionsDb.removeAsync({ tokenHash: session.tokenHash }, {});
+      if (session) await sessions.deleteByTokenHash(ctx, session.tokenHash);
       clearSessionCookie(res);
       res.status(401).json({ success: false, error: 'Session expired; sign in again' });
       return;
     }
-    const user = await usersDb.findOneAsync({ id: session.userId, active: true });
+    const user = await users.findActiveById(ctx, session.userId);
     if (!user) {
-      await sessionsDb.removeAsync({ tokenHash: session.tokenHash }, {});
+      await sessions.deleteByTokenHash(ctx, session.tokenHash);
       clearSessionCookie(res);
       res.status(401).json({ success: false, error: 'Account is unavailable' });
       return;

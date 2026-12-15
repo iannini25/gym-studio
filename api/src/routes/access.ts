@@ -2,8 +2,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import { Router, type Request, type Response } from 'express';
 import { recordCheckIn } from '../attendance.js';
 import { hasStudioAccess } from '../membership.js';
-import { accessPassesDb, configDb, membersDb } from '../db.js';
-import { requireAuth, requireRoles } from '../auth.js';
+import { repositories } from '../application/persistence.js';
+import type { TenantContext } from '../application/tenancy.js';
+import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 
 const router = Router();
 const PASS_LIFETIME_MS = 30_000;
@@ -15,16 +16,18 @@ interface PassPayload {
   nonce: string;
 }
 
-async function signingSecret(): Promise<Buffer> {
-  const existing = await configDb.findOneAsync({ key: 'access-pass-signing-key' });
-  if (existing) return Buffer.from(existing.value, 'hex');
+async function signingSecret(ctx: TenantContext): Promise<Buffer> {
+  const { settings } = repositories();
+  const existing = await settings.getAccessPassKey(ctx);
+  if (existing) return Buffer.from(existing, 'hex');
   const value = randomBytes(32).toString('hex');
   try {
-    await configDb.insertAsync({ key: 'access-pass-signing-key', value });
+    await settings.insertAccessPassKey(ctx, value);
     return Buffer.from(value, 'hex');
   } catch (error) {
-    const concurrent = await configDb.findOneAsync({ key: 'access-pass-signing-key' });
-    if (concurrent) return Buffer.from(concurrent.value, 'hex');
+    // A concurrent request may have stored its key first; then both use that one.
+    const concurrent = await settings.getAccessPassKey(ctx);
+    if (concurrent) return Buffer.from(concurrent, 'hex');
     throw error;
   }
 }
@@ -39,8 +42,10 @@ function signature(payload: string, secret: Buffer): Buffer {
 
 router.get('/pass', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
   try {
+    const ctx = tenantContext(req);
+    const { accessPasses, members } = repositories();
     const memberId = req.authUser!.memberId;
-    const member = memberId ? await membersDb.findOneAsync({ id: memberId }) : null;
+    const member = memberId ? await members.findById(ctx, memberId) : null;
     if (!member || !hasStudioAccess(member)) {
       return res.status(403).json({ success: false, error: 'An active, paid membership is required for studio access' });
     }
@@ -52,13 +57,13 @@ router.get('/pass', requireAuth, requireRoles('member'), async (req: Request, re
       expiresAt,
       nonce: randomBytes(16).toString('base64url')
     });
-    const secret = await signingSecret();
+    const secret = await signingSecret(ctx);
     const token = `${payload}.${signature(payload, secret).toString('base64url')}`;
-    await accessPassesDb.updateAsync(
-      { memberId: member.id },
-      { $set: { memberId: member.id, tokenHash: createHash('sha256').update(token).digest('hex'), expiresAt: new Date(expiresAt).toISOString(), consumed: false } },
-      { upsert: true }
-    );
+    await accessPasses.issue(ctx, {
+      memberId: member.id,
+      tokenHash: createHash('sha256').update(token).digest('hex'),
+      expiresAt: new Date(expiresAt).toISOString()
+    });
     return res.json({
       success: true,
       data: {
@@ -88,8 +93,10 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
     } catch {
       return res.status(403).json({ success: false, error: 'Access pass is invalid' });
     }
+    const ctx = tenantContext(req);
+    const { accessPasses, members } = repositories();
     const suppliedSignature = Buffer.from(signaturePart, 'base64url');
-    const expectedSignature = signature(payloadPart, await signingSecret());
+    const expectedSignature = signature(payloadPart, await signingSecret(ctx));
     if (suppliedSignature.length !== expectedSignature.length || !timingSafeEqual(suppliedSignature, expectedSignature)) {
       return res.status(403).json({ success: false, error: 'Access pass is invalid' });
     }
@@ -105,25 +112,22 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
       return res.status(403).json({ success: false, error: 'Access pass is expired or belongs to another studio' });
     }
 
-    const member = await membersDb.findOneAsync({ id: payload.memberId });
+    const member = await members.findById(ctx, payload.memberId);
     if (!member || !hasStudioAccess(member)) {
       return res.status(403).json({ success: false, error: 'Membership is inactive or unpaid' });
     }
 
     const tokenHash = createHash('sha256').update(token).digest('hex');
-    const passRecord = await accessPassesDb.findOneAsync({ memberId: payload.memberId, tokenHash, consumed: false });
+    const passRecord = await accessPasses.findUnconsumed(ctx, payload.memberId, tokenHash);
     if (!passRecord || Date.parse(passRecord.expiresAt) <= Date.now()) {
       return res.status(409).json({ success: false, error: 'This access pass has already been used' });
     }
-    const { numAffected } = await accessPassesDb.updateAsync(
-      { memberId: payload.memberId, tokenHash, consumed: false },
-      { $set: { consumed: true } },
-      {}
-    );
-    if (numAffected === 0) return res.status(409).json({ success: false, error: 'This access pass has already been used' });
+    if (!await accessPasses.consume(ctx, payload.memberId, tokenHash)) {
+      return res.status(409).json({ success: false, error: 'This access pass has already been used' });
+    }
 
     const updated = recordCheckIn(member, 'Verified QR studio access');
-    await membersDb.updateAsync({ id: member.id }, updated, {});
+    await members.save(ctx, updated);
     return res.json({
       success: true,
       data: { accessGranted: true, memberId: member.id, memberName: member.name }

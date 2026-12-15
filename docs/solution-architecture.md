@@ -599,10 +599,15 @@ Until resolved, implement only behind isolated policy/configuration boundaries a
 
 ## 21. Current prototype gaps and migration guidance
 
-The present scaffold is a single-studio application. Today, NeDB datastores are imported directly by route handlers and services (`api/src/db.ts` → `routes/*.ts`, `membership.ts`, `license.ts`, `branding.ts`). Follow the Phase 6 milestone order, so that every step is verifiable against the previous one:
+The present scaffold is a single-studio application. Since milestone 6.1 (2026-12-15), route handlers, services, and jobs reach NeDB only through repository ports, with one default tenant. Follow the Phase 6 milestone order, so that every step is verifiable against the previous one:
 
 1. **6.0:** API test suite and CI before changing persistence.
-2. **6.1:** Introduce repository ports with `TenantContext` signatures and move all NeDB calls behind a NeDB adapter, with no behavior change. A pragmatic transitional layout inside the current `api/src` is acceptable: `application/ports/`, `infrastructure/persistence/{nedb,memory,postgres}/`, and a composition root. It does not need to be the full module layout of §4.1 at once.
+2. **6.1 (done 2026-12-15):** Introduce repository ports with `TenantContext` signatures and move all NeDB calls behind a NeDB adapter, with no behavior change. A pragmatic transitional layout inside the current `api/src` is acceptable. It does not need to be the full module layout of §4.1 at once. As built:
+   - `application/persistence.ts`: the ports (one repository per collection), the `UnitOfWork`, and a registry the composition root fills. It is one module rather than an `application/ports/` folder because it must also carry runtime code: a module with only types is never loaded, and the coverage gate then reports it as uncovered.
+   - `application/tenancy.ts`: `TenantContext` and `DEFAULT_TENANT_ID`.
+   - `infrastructure/persistence/nedb/`: the adapter. It refuses any tenant but the default one. Its unit of work serializes but cannot roll back, so multi-record writes keep compensating steps until NeDB is retired.
+   - `server.ts`: the composition root.
+   - `application/data-setup.ts`: seeding and the demo reset, through the ports.
 3. **6.2:** Add the PostgreSQL and in-memory adapters and the shared contract suite; switch the runtime to PostgreSQL; retire NeDB and `database/data/`. The current `database/schema.sql` is illustrative only; replace it with adapter-owned migrations.
 4. **6.3–6.6:** As in the roadmap.
 

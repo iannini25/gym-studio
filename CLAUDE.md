@@ -12,7 +12,7 @@ A phased gym/studio membership management app: an Express + TypeScript REST API 
 - Each tenant gets a set number of staff seats.
 - Sales can create unlimited, expiring demo tenants.
 
-The earlier self-hosted, licensed model is retired. Today's code is still single-studio NeDB; the migration is Phase 6 milestones 6.0–6.6.
+The earlier self-hosted, licensed model is retired. Today's code is still single-studio NeDB, now behind repository ports (milestone 6.1); the migration is Phase 6 milestones 6.0–6.6.
 
 Before starting new feature work, read these in order:
 1. `PROGRESS.md`: current phase status, decisions made, known gaps, and **"Next session: start here"**. Update it at the end of a working session.
@@ -70,9 +70,9 @@ The workflows run in this order:
 - **Tests ship in the same change as the code.** New or changed behavior is not done until its tests pass and coverage is still 100%. Run `npm run test:coverage` before calling work done; open `api/coverage/index.html` to find uncovered lines.
 - **Never lower a threshold, and never add a file to a coverage `exclude` list.** The only exclusions are type-only files (`api/src/types.ts`, `ui/src/types/index.ts`) and the retired API license code that milestone 6.6 deletes.
 - **Ignore comments only for code no test can reach,** such as a defensive guard behind middleware or a disabled button, a local-development default that tests must override, or a transpiler-generated branch. Put a one-line comment right above it saying why it is unreachable. Never use one to skip code that is merely hard to test (inject the failure or create the state instead), and don't "cover" code with events a real browser would block (for example a click on a disabled control). If the code itself is redundant, simplify it instead.
-  - API (c8): `/* c8 ignore next */` or `start`/`stop`. 9 today: `grep -rn "c8 ignore" api/src`.
+  - API (c8): `/* c8 ignore next */` or `start`/`stop`. 8 sites today (a `start`/`stop` pair is one site): `grep -rn "c8 ignore" api/src`.
   - UI (Vitest v8): `/* v8 ignore next -- @preserve */` before a statement; in JSX, standalone `{/* v8 ignore start -- @preserve */}` … `{/* v8 ignore stop -- @preserve */}` around the element. The `-- @preserve` is required, and comments between JSX attributes or inside an expression are dropped by the build, so they do not work. 9 today: `grep -rn "v8 ignore" ui/src`.
-- **Cover every outcome of a route:** success, each validation error, each authorization failure, 404s, and the `catch` path (inject a datastore failure, see below).
+- **Cover every outcome of a route:** success, each validation error, each authorization failure, 404s, and the `catch` path (inject a repository failure, see below).
 - **Known bugs:** if a test exposes a bug outside the change's scope, record it as `it.fails('KNOWN DEFECT: …')` and in `PROGRESS.md`, and don't assert the wrong behavior as correct.
 - **Cover every outcome of a component:** each render state (loading, empty, error, data), each user action and its failure, each permission variant, and responses that arrive after unmounting.
 
@@ -88,15 +88,15 @@ The workflows run in this order:
 
 There are two kinds, both run by the same Vitest command, with their coverage merged by c8:
 - **`test/integration/` (black-box):** each file starts the real API as a child process (`node --import tsx src/server.ts`) on a free port against its own temp `DATA_DIR`, and talks HTTP only. These tests never import from `src/`. They are the **parity baseline for 6.1–6.3** and must keep passing unchanged while persistence is replaced. Put any behavior reachable over HTTP here.
-- **`test/unit/` (in-process):** these import `src/` directly. They hold pure-logic tests (for example `membership.test.ts`) and tests that need internals. `test/helpers/in-process.ts` starts `src/server.ts` inside the worker and exposes the live datastores, so a test can:
-  - inject a failure with `failWhen(db.membersDb, 'findOneAsync', predicate)` or `failNthCall(...)`,
-  - insert states no API can create,
+- **`test/unit/` (in-process):** these import `src/` directly. They hold pure-logic tests (for example `membership.test.ts`) and tests that need internals. `test/helpers/in-process.ts` starts `src/server.ts` inside the worker and exposes the live repositories the routes use (`repos`), the default tenant's context (`ctx`), and the NeDB adapter's raw datastores (`stores`), so a test can:
+  - inject a failure by making a repository method fail: `failWhen(repos.members, 'findById', predicate)` or `failNthCall(...)`,
+  - insert states no API can create, through `repos` (use `stores` only for a state the ports cannot express, such as setting a class's `spotsLeft`),
   - run the lifecycle timer with `runLifecycleTick()`.
 
-  A worker can import `server.ts` only once, so use one in-process server per file. In milestone 6.1, datastore spies become failing repository adapters.
+  A worker can import `server.ts` only once, so use one in-process server per file. A unit test that needs persistence without a server creates its own adapter and registers it (see `test/unit/data-setup.test.ts`).
 
 Helpers and rules:
-- `test/helpers/setup.ts` runs first in every worker: it points `DATA_DIR` at a throwaway directory and clears API env vars. **Tests must never touch `database/data/`.** Importing anything from `src/` opens the datastores, so a test must never set `DATA_DIR` to a real path.
+- `test/helpers/setup.ts` runs first in every worker: it points `DATA_DIR` at a throwaway directory and clears API env vars. **Tests must never touch `database/data/`.** Starting the server opens the datastores in `DATA_DIR`, so a test must never set `DATA_DIR` to a real path.
 - `test/helpers/server.ts` strips API env vars, sets `DOTENV_CONFIG_PATH` to a missing file so `api/.env` never leaks in, bootstraps the admin `admin@suite.test`, and stops the API gracefully (needed for coverage).
 - `test/helpers/client.ts` keeps the session cookie and sends `X-CSRF-Token` on mutations, like the SPA. Pass `{ csrf: false }` or a string to test CSRF failures.
 - `test/helpers/fixtures.ts` builds data through the API: `enrollMember`, `activeMember` (enroll + offline-payment activation), `createStaff`, and `setLicense` (the dev-only unsigned license, used for caps, entitlements, and the restricted-admin drill).
@@ -109,15 +109,21 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
 
 ## Architecture: current vs. target
 
-- **The runtime database is NeDB today** (`@seald-io/nedb`), one `.db` file per collection, single studio, with no tenant model. Route handlers and services import datastores from `db.ts` directly. `docs/solution-architecture.md` is the **target** design (multi-tenant PostgreSQL behind repository ports) and is now the active migration target. `database/schema.sql` and the README's MongoDB mention are stale.
+- **The runtime database is NeDB today** (`@seald-io/nedb`), one `.db` file per collection, single studio, with one default tenant. Since milestone 6.1 all data access goes through repository ports, and only the NeDB adapter imports the driver. `docs/solution-architecture.md` is the **target** design (multi-tenant PostgreSQL behind repository ports) and is now the active migration target. `database/schema.sql` and the README's MongoDB mention are stale.
 - **Migration rules (Phase 6):**
   - Follow the milestone order: 6.0 tests → 6.1 ports → 6.2 PostgreSQL → 6.3 tenancy → 6.4 platform console and seats → 6.5 demo tenants → 6.6 ops and retirement.
   - Code written from 6.1 onward accesses data **only through repository ports**. No driver, NeDB, or SQL imports outside `infrastructure/persistence/<adapter>/`.
   - Tenant-owned repository methods take a `TenantContext` first.
   - The tenant comes from the server session or the URL slug, never from the request body.
   - Every tenant-scoped endpoint needs a cross-tenant isolation test (from 6.3).
-- `api/src/db.ts` is the source of truth for collections, unique indexes, seeding, and reset until 6.1 moves this behind the NeDB adapter. To add a collection, add its datastore and indexes there. If the collection holds member data, also handle it in seed reset (`routes/seed.ts`), member deletion, and the admin export (`routes/support.ts`). After 6.3, it must also go into tenant export, tenant deletion, and the isolation suite.
-- Seed data lives in `database/seeds/<profile>/*.json`: `dev/` (small, one member per lifecycle state) and `demo/` (the full set, used by the tests and when `SEED_PROFILE` is unset). `db.ts` reads the folder through `getSeedProfile()`. Tests count the demo seed, so changing `demo/` means updating them. `database/data/**/*.db` is generated runtime state (`npm start` uses `database/data/<profile>/`): never treat it as seed data and never commit it.
+- **Persistence layout (6.1):**
+  - `application/persistence.ts` holds the ports: the record types, one repository interface per collection, the `UnitOfWork`, and the registry (`repositories()`, `unitOfWork()`, `getPersistence()`). Routes, services, and jobs import only this.
+  - `application/tenancy.ts` holds `TenantContext` and `DEFAULT_TENANT_ID`. Routes get the request's context from `tenantContext(req)` (`auth.ts`); jobs use `systemContext(...)`.
+  - `infrastructure/persistence/nedb/index.ts` is the NeDB adapter: the datastores, unique indexes, and repository implementations. It holds only the default tenant and refuses any other, and it keeps NeDB's `_id` out of records. Its unit of work serializes but cannot roll back, so multi-record writes keep their compensating steps until 6.2.
+  - `server.ts` is the composition root: it creates the adapter and registers it with `setPersistence()` before startup.
+  - `application/data-setup.ts` runs startup preparation, the admin bootstrap, seeding, and the demo reset, all through the ports.
+- **To add a collection:** add its record type and repository interface to `application/persistence.ts`, implement it with its datastore and indexes in the NeDB adapter, and add it to `Repositories`. Add only methods a caller uses (every adapter method must be covered). If it holds member data, also handle it in the demo reset (`application/data-setup.ts`), member deletion (`routes/members.ts`), and the admin export (`routes/support.ts`). After 6.3, it must also go into tenant export, tenant deletion, and the isolation suite.
+- Seed data lives in `database/seeds/<profile>/*.json`: `dev/` (small, one member per lifecycle state) and `demo/` (the full set, used by the tests and when `SEED_PROFILE` is unset). `application/data-setup.ts` reads the folder through `getSeedProfile()`. Tests count the demo seed, so changing `demo/` means updating them. `database/data/**/*.db` is generated runtime state (`npm start` uses `database/data/<profile>/`): never treat it as seed data and never commit it.
 
 ### API (`api/src`)
 - `server.ts` mounts each router under `/api/<name>`. Route paths are relative to the mount point. On startup it also runs `processMembershipLifecycle()`, then repeats it every 60s to reconcile scheduled pauses, tier changes, and cancellations (`membership.ts` → `reconcileMemberLifecycle`).

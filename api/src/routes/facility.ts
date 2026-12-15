@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import { facilityAssetsDb, maintenanceTicketsDb } from '../db.js';
-import { requireAuth, requireRoles } from '../auth.js';
+import { repositories } from '../application/persistence.js';
+import { requireAuth, requireRoles, tenantContext } from '../auth.js';
+import type { FacilityAssetStatus, MaintenanceTicket } from '../types.js';
 
 const router = Router();
 
@@ -20,20 +21,20 @@ function normalizeStatus(status: string): string {
   }
 }
 
-router.get('/assets', async (_req: Request, res: Response) => {
+router.get('/assets', async (req: Request, res: Response) => {
   try {
-    const assets = await facilityAssetsDb.findAsync({});
-    assets.sort((left: any, right: any) => left.locationZone.localeCompare(right.locationZone) || left.tagCode.localeCompare(right.tagCode));
+    const assets = await repositories().facilityAssets.list(tenantContext(req));
+    assets.sort((left, right) => left.locationZone.localeCompare(right.locationZone) || left.tagCode.localeCompare(right.tagCode));
     res.json({ success: true, data: assets });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message || 'Facility assets could not be loaded' });
   }
 });
 
-router.get('/tickets', async (_req: Request, res: Response) => {
+router.get('/tickets', async (req: Request, res: Response) => {
   try {
-    const tickets = await maintenanceTicketsDb.findAsync({});
-    tickets.sort((left: any, right: any) => {
+    const tickets = await repositories().maintenanceTickets.list(tenantContext(req));
+    tickets.sort((left, right) => {
       const leftRank = severityRank[left.severity] ?? 99;
       const rightRank = severityRank[right.severity] ?? 99;
       if (leftRank !== rightRank) return leftRank - rightRank;
@@ -45,22 +46,24 @@ router.get('/tickets', async (_req: Request, res: Response) => {
   }
 });
 
-router.get('/summary', async (_req: Request, res: Response) => {
+router.get('/summary', async (req: Request, res: Response) => {
   try {
+    const ctx = tenantContext(req);
+    const repos = repositories();
     const [assets, tickets] = await Promise.all([
-      facilityAssetsDb.findAsync({}),
-      maintenanceTicketsDb.findAsync({})
+      repos.facilityAssets.list(ctx),
+      repos.maintenanceTickets.list(ctx)
     ]);
 
     const summary = {
       totalAssets: assets.length,
-      operational: assets.filter((asset: any) => asset.status === 'Operational').length,
-      inMaintenance: assets.filter((asset: any) => ['Out of Service', 'Under Maintenance', 'Degraded'].includes(asset.status)).length,
-      openTickets: tickets.filter((ticket: any) => !['Resolved', 'Closed'].includes(ticket.status)).length,
-      criticalTickets: tickets.filter((ticket: any) => ticket.severity === 'P1').length,
+      operational: assets.filter((asset) => asset.status === 'Operational').length,
+      inMaintenance: assets.filter((asset) => ['Out of Service', 'Under Maintenance', 'Degraded'].includes(asset.status)).length,
+      openTickets: tickets.filter((ticket) => !['Resolved', 'Closed'].includes(ticket.status)).length,
+      criticalTickets: tickets.filter((ticket) => ticket.severity === 'P1').length,
       nextEscalation: tickets
-        .filter((ticket: any) => !['Resolved', 'Closed'].includes(ticket.status))
-        .sort((left: any, right: any) => (severityRank[left.severity] ?? 99) - (severityRank[right.severity] ?? 99))[0] || null
+        .filter((ticket) => !['Resolved', 'Closed'].includes(ticket.status))
+        .sort((left, right) => (severityRank[left.severity] ?? 99) - (severityRank[right.severity] ?? 99))[0] || null
     };
 
     res.json({ success: true, data: summary });
@@ -76,12 +79,14 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
       return res.status(400).json({ success: false, error: 'assetId, issueType, and description are required' });
     }
 
-    const asset = await facilityAssetsDb.findOneAsync({ id: assetId });
+    const ctx = tenantContext(req);
+    const repos = repositories();
+    const asset = await repos.facilityAssets.findById(ctx, assetId);
     if (!asset) {
       return res.status(404).json({ success: false, error: 'Facility asset not found' });
     }
 
-    const ticket = {
+    const ticket: MaintenanceTicket = {
       id: randomUUID(),
       assetId: asset.id,
       assetTag: asset.tagCode,
@@ -99,9 +104,9 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
       updatedAt: new Date().toISOString()
     };
 
-    await maintenanceTicketsDb.insertAsync(ticket);
-    const nextStatus = ticket.severity === 'P1' ? 'Out of Service' : ticket.severity === 'P2' ? 'Under Maintenance' : 'Degraded';
-    await facilityAssetsDb.updateAsync({ id: asset.id }, { $set: { status: nextStatus, updatedAt: ticket.createdAt } }, {});
+    await repos.maintenanceTickets.insert(ctx, ticket);
+    const nextStatus: FacilityAssetStatus = ticket.severity === 'P1' ? 'Out of Service' : ticket.severity === 'P2' ? 'Under Maintenance' : 'Degraded';
+    await repos.facilityAssets.setStatus(ctx, asset.id, nextStatus, ticket.createdAt);
 
     res.status(201).json({ success: true, data: ticket });
   } catch (error: any) {
@@ -114,7 +119,9 @@ router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 
     const { id } = req.params;
     const { status, eta } = req.body ?? {};
     const normalizedStatus = normalizeStatus(status);
-    const ticket = await maintenanceTicketsDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const { maintenanceTickets } = repositories();
+    const ticket = await maintenanceTickets.findById(ctx, id);
     if (!ticket) {
       return res.status(404).json({ success: false, error: 'Maintenance ticket not found' });
     }
@@ -131,8 +138,8 @@ router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 
       updates.resolvedAt = new Date().toISOString();
     }
 
-    await maintenanceTicketsDb.updateAsync({ id }, { $set: updates }, {});
-    const refreshed = await maintenanceTicketsDb.findOneAsync({ id });
+    await maintenanceTickets.update(ctx, id, updates);
+    const refreshed = await maintenanceTickets.findById(ctx, id);
     res.json({ success: true, data: refreshed });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message || 'Maintenance ticket could not be updated' });
@@ -147,12 +154,14 @@ router.post('/assets/:id/report', requireAuth, async (req: Request, res: Respons
       return res.status(400).json({ success: false, error: 'issueType and description are required' });
     }
 
-    const asset = await facilityAssetsDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const repos = repositories();
+    const asset = await repos.facilityAssets.findById(ctx, id);
     if (!asset) {
       return res.status(404).json({ success: false, error: 'Facility asset not found' });
     }
 
-    const ticket = {
+    const ticket: MaintenanceTicket = {
       id: randomUUID(),
       assetId: asset.id,
       assetTag: asset.tagCode,
@@ -170,9 +179,9 @@ router.post('/assets/:id/report', requireAuth, async (req: Request, res: Respons
       updatedAt: new Date().toISOString()
     };
 
-    await maintenanceTicketsDb.insertAsync(ticket);
-    const nextStatus = ticket.severity === 'P1' ? 'Out of Service' : 'Under Maintenance';
-    await facilityAssetsDb.updateAsync({ id: asset.id }, { $set: { status: nextStatus, updatedAt: ticket.createdAt } }, {});
+    await repos.maintenanceTickets.insert(ctx, ticket);
+    const nextStatus: FacilityAssetStatus = ticket.severity === 'P1' ? 'Out of Service' : 'Under Maintenance';
+    await repos.facilityAssets.setStatus(ctx, asset.id, nextStatus, ticket.createdAt);
 
     res.status(201).json({ success: true, data: ticket, message: 'Issue report submitted to the maintenance team' });
   } catch (error: any) {

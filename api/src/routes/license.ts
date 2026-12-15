@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { configDb } from '../db.js';
+import { repositories } from '../application/persistence.js';
 import { evaluateLicense, getLicense, validateLegacyLicense, verifySignedLicense } from '../license.js';
 import { requireAuth, requireRoles } from '../auth.js';
 
@@ -25,7 +25,7 @@ router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Re
     }
 
     const normalized = evaluateLicense(value);
-    await configDb.updateAsync({ key: 'license' }, { key: 'license', value: normalized }, { upsert: true });
+    await repositories().license.saveLegacyLicense(normalized);
     res.json({ success: true, data: normalized });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message || 'License settings could not be updated' });
@@ -38,11 +38,7 @@ router.post('/import', requireAuth, requireRoles('admin'), async (req: Request, 
       return res.status(503).json({ success: false, error: 'Offline license verification is not configured on this deployment.' });
     }
     const { file, license } = verifySignedLicense(req.body);
-    await configDb.updateAsync(
-      { key: 'signed-license' },
-      { key: 'signed-license', value: file, importedAt: new Date().toISOString() },
-      { upsert: true }
-    );
+    await repositories().license.saveSignedLicense(file, new Date().toISOString());
     res.json({ success: true, data: license });
   } catch (error: unknown) {
     res.status(400).json({

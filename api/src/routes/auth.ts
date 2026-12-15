@@ -1,14 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { usersDb, sessionsDb } from '../db.js';
-import { clearSessionCookie, hashPassword, requireAuth, requireRoles, startSession, verifyPassword } from '../auth.js';
+import { repositories, type UserAccount } from '../application/persistence.js';
+import {
+  clearSessionCookie,
+  hashPassword,
+  requireAuth,
+  requireRoles,
+  startSession,
+  tenantContext,
+  verifyPassword
+} from '../auth.js';
 
 const router = Router();
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const dummyPasswordHash = `00000000000000000000000000000000:${'0'.repeat(128)}`;
 const STAFF_ROLES = ['staff', 'franchise-owner'] as const;
 
-function publicAccount(user: Record<string, unknown>) {
+function isStaffRole(role: unknown): role is (typeof STAFF_ROLES)[number] {
+  return (STAFF_ROLES as readonly unknown[]).includes(role);
+}
+
+function publicAccount(user: UserAccount) {
   return {
     id: user.id,
     email: user.email,
@@ -19,9 +31,9 @@ function publicAccount(user: Record<string, unknown>) {
   };
 }
 
-router.get('/users', requireAuth, requireRoles('admin'), async (_req: Request, res: Response) => {
+router.get('/users', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
-    const users = await usersDb.findAsync({ role: { $in: [...STAFF_ROLES] } });
+    const users = await repositories().users.listByRoles(tenantContext(req), STAFF_ROLES);
     return res.json({ success: true, data: users.map(publicAccount) });
   } catch (error) {
     console.error('Failed to load staff accounts', error);
@@ -40,13 +52,15 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
     if (password.length < 12 || password.length > 128) {
       return res.status(400).json({ success: false, error: 'Password must contain 12 to 128 characters' });
     }
-    if (!STAFF_ROLES.includes(role)) {
+    if (!isStaffRole(role)) {
       return res.status(400).json({ success: false, error: 'New accounts must have the staff or franchise-owner role' });
     }
-    if (await usersDb.findOneAsync({ email })) {
+    const ctx = tenantContext(req);
+    const { users } = repositories();
+    if (await users.findByEmail(ctx, email)) {
       return res.status(409).json({ success: false, error: 'An account already exists for this email address' });
     }
-    const user = {
+    const user: UserAccount = {
       id: `USR-${randomUUID()}`,
       email,
       passwordHash: await hashPassword(password),
@@ -56,7 +70,7 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
       createdAt: new Date().toISOString(),
       active: true
     };
-    await usersDb.insertAsync(user);
+    await users.insert(ctx, user);
     return res.status(201).json({ success: true, data: publicAccount(user) });
   } catch (error) {
     console.error('Failed to create staff account', error);
@@ -66,30 +80,32 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
 
 router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
-    const user = await usersDb.findOneAsync({ id: req.params.id, role: { $in: [...STAFF_ROLES] } });
-    if (!user || user.studioId !== req.authUser!.studioId) {
+    const ctx = tenantContext(req);
+    const { sessions, users } = repositories();
+    const user = await users.findById(ctx, req.params.id);
+    if (!user || !isStaffRole(user.role) || user.studioId !== req.authUser!.studioId) {
       return res.status(404).json({ success: false, error: 'Staff account not found' });
     }
     const { active, role, password } = req.body ?? {};
     if (active !== undefined && typeof active !== 'boolean') {
       return res.status(400).json({ success: false, error: 'Active must be a boolean' });
     }
-    if (role !== undefined && !STAFF_ROLES.includes(role)) {
+    if (role !== undefined && !isStaffRole(role)) {
       return res.status(400).json({ success: false, error: 'Role must be staff or franchise-owner' });
     }
     if (password !== undefined && (typeof password !== 'string' || password.length < 12 || password.length > 128)) {
       return res.status(400).json({ success: false, error: 'Password must contain 12 to 128 characters' });
     }
-    const updated = {
+    const updated: UserAccount = {
       ...user,
       ...(active !== undefined ? { active } : {}),
       ...(role !== undefined ? { role } : {}),
       ...(password !== undefined ? { passwordHash: await hashPassword(password) } : {})
     };
     if (active === false || password !== undefined) {
-      await sessionsDb.removeAsync({ userId: user.id }, { multi: true });
+      await sessions.deleteForUser(ctx, user.id);
     }
-    await usersDb.updateAsync({ id: user.id }, updated, {});
+    await users.save(ctx, updated);
     return res.json({ success: true, data: publicAccount(updated) });
   } catch (error) {
     console.error('Failed to update staff account', error);
@@ -117,7 +133,8 @@ router.post('/login', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Enter your email and password' });
     }
 
-    const user = await usersDb.findOneAsync({ email, active: true });
+    const ctx = tenantContext(req);
+    const user = await repositories().users.findActiveByEmail(ctx, email);
     const passwordMatches = await verifyPassword(password, user?.passwordHash || dummyPasswordHash);
     if (!user || !passwordMatches) {
       const nextAttempt = attempts.get(clientKey) || { count: 0, resetAt: now + 15 * 60 * 1000 };
@@ -127,8 +144,8 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     attempts.delete(clientKey);
-    await sessionsDb.removeAsync({ userId: user.id, expiresAt: { $lt: new Date().toISOString() } }, { multi: true });
-    const csrfToken = await startSession(user.id, res);
+    await repositories().sessions.deleteExpiredForUser(ctx, user.id, new Date().toISOString());
+    const csrfToken = await startSession(ctx, user.id, res);
     return res.json({
       success: true,
       data: {
@@ -154,7 +171,7 @@ router.get('/me', requireAuth, (req: Request, res: Response) => {
 
 router.post('/logout', requireAuth, async (req: Request, res: Response) => {
   try {
-    await sessionsDb.removeAsync({ tokenHash: req.authSession?.tokenHash }, {});
+    await repositories().sessions.deleteByTokenHash(tenantContext(req), req.authSession!.tokenHash);
     clearSessionCookie(res);
     res.json({ success: true });
   } catch (error) {

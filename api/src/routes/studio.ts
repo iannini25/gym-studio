@@ -1,16 +1,16 @@
 import { Router, Request, Response } from 'express';
-import { studioDb } from '../db.js';
+import { repositories } from '../application/persistence.js';
 import { getLicense, reserveStudioCapacity } from '../license.js';
 import type { StudioDetails } from '../types.js';
-import { requireAuth, requireRoles } from '../auth.js';
+import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 
 const router = Router();
 const NETWORK_FIELDS = ['partnerGyms', 'merchantPerks', 'loyaltySummary'] as const;
 
 // GET /api/studio - Get studio information, facilities, hours and trainers
-router.get('/', async (_req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response) => {
   try {
-    const studio = await studioDb.findOneAsync({});
+    const studio = await repositories().studio.get(tenantContext(req));
 
     if (!studio) {
       return res.status(404).json({ success: false, error: 'Studio information not found' });
@@ -26,7 +26,9 @@ router.get('/', async (_req: Request, res: Response) => {
 router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
     const updates: Partial<StudioDetails> = req.body;
-    const current = await studioDb.findOneAsync({});
+    const ctx = tenantContext(req);
+    const { studio } = repositories();
+    const current = await studio.get(ctx);
     const changesNetworkData = NETWORK_FIELDS.some((field) =>
       Object.prototype.hasOwnProperty.call(updates, field) &&
       JSON.stringify(updates[field]) !== JSON.stringify(current?.[field])
@@ -54,7 +56,7 @@ router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Re
     if (!current) {
       let releaseStudioCapacity: (() => void) | null;
       try {
-        releaseStudioCapacity = await reserveStudioCapacity();
+        releaseStudioCapacity = await reserveStudioCapacity(ctx);
       } catch (error) {
         console.error('Unable to verify studio capacity before creating a studio', error);
         return res.status(503).json({
@@ -69,7 +71,7 @@ router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Re
         });
       }
       try {
-        const inserted = await studioDb.insertAsync(updates as StudioDetails);
+        const inserted = await studio.insert(ctx, updates as StudioDetails);
         return res.json({ success: true, data: inserted });
       } finally {
         releaseStudioCapacity();
@@ -81,8 +83,8 @@ router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Re
       ...updates
     };
 
-    await studioDb.updateAsync({}, updatedDocument, {});
-    const refreshed = await studioDb.findOneAsync({});
+    await studio.save(ctx, updatedDocument);
+    const refreshed = await studio.get(ctx);
 
     res.json({ success: true, data: refreshed });
   } catch (err: any) {

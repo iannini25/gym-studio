@@ -1,13 +1,15 @@
-import { membersDb } from './db.js';
+import { repositories } from './application/persistence.js';
+import { systemContext } from './application/tenancy.js';
 import { reconcileMemberLifecycle } from './membership.js';
-import type { Member } from './types.js';
 
+// Runs at startup and every 60 s. In milestone 6.3 it runs once per tenant, with that tenant's context.
 export async function processMembershipLifecycle(): Promise<void> {
-  const members: Member[] = await membersDb.findAsync({});
-  for (const member of members) {
+  const ctx = systemContext('membership-lifecycle');
+  const { members } = repositories();
+  for (const member of await members.list(ctx)) {
     const updated = reconcileMemberLifecycle(member);
     if (updated !== member) {
-      await membersDb.updateAsync({ id: member.id }, updated, {});
+      await members.save(ctx, updated);
     }
   }
 }

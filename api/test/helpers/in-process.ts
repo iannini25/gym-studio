@@ -1,18 +1,25 @@
 // Starts the real API (src/server.ts) inside the current Vitest worker, against the worker's throwaway
-// data directory (created by test/helpers/setup.ts). Unit tests use it to reach code that black-box HTTP cannot: they share the live module
-// instances with the server, so they can inject failures with vi.spyOn on a datastore method, insert
-// records directly, and trigger the background lifecycle job.
+// data directory (created by test/helpers/setup.ts). Unit tests use it to reach code that black-box HTTP
+// cannot: they share the live module instances with the server, so they can make a repository fail
+// (vi.spyOn on the live repository the routes use: a failing adapter), create records directly, and
+// trigger the background lifecycle job.
 //
 // A worker can import server.ts only once, so call this once per test file (in beforeAll).
 import { vi, type MockInstance } from 'vitest';
+import type { Repositories } from '../../src/application/persistence.js';
+import type { TenantContext } from '../../src/application/tenancy.js';
+import type { NedbPersistence } from '../../src/infrastructure/persistence/nedb/index.js';
 import { ADMIN, freePort } from './server.js';
-
-type Db = typeof import('../../src/db.js');
 
 export interface InProcessServer {
   baseUrl: string;
   dataDir: string;
-  db: Db;
+  /** The live repositories the routes use. Spy on their methods to inject failures. */
+  repos: Repositories;
+  /** The default tenant's context, for reading and writing test data through the repositories. */
+  ctx: TenantContext;
+  /** The NeDB adapter's raw datastores, only for states the repositories cannot express. */
+  stores: NedbPersistence['stores'];
   /** Runs the callback that server.ts schedules every 60 s for membership lifecycle reconciliation. */
   runLifecycleTick(): void;
 }
@@ -40,8 +47,17 @@ async function start(): Promise<InProcessServer> {
   if (!lifecycleCall) throw new Error('server.ts did not schedule the lifecycle job');
   const tick = lifecycleCall[0] as () => void;
 
-  const db = await import('../../src/db.js');
-  return { baseUrl, dataDir, db, runLifecycleTick: () => tick() };
+  const { getPersistence } = await import('../../src/application/persistence.js');
+  const { systemContext } = await import('../../src/application/tenancy.js');
+  const persistence = getPersistence() as NedbPersistence;
+  return {
+    baseUrl,
+    dataDir,
+    repos: persistence.repositories,
+    ctx: systemContext('test'),
+    stores: persistence.stores,
+    runLifecycleTick: () => tick()
+  };
 }
 
 async function waitForHealth(baseUrl: string): Promise<void> {
@@ -60,36 +76,28 @@ async function waitForHealth(baseUrl: string): Promise<void> {
 type AsyncMethod = (...args: any[]) => Promise<any>;
 
 /**
- * Makes one datastore method reject, but only for calls that match `when` (default: every call).
+ * Makes one repository method reject, but only for calls that match `when` (default: every call).
  * Other calls go through to the real method. Restore with vi.restoreAllMocks().
  */
 export function failWhen<T extends object>(
-  datastore: T,
+  repository: T,
   method: keyof T & string,
   when: (...args: any[]) => boolean = () => true,
   error: unknown = new Error(`Injected failure in ${method}`)
 ): MockInstance {
-  const original = (datastore[method] as AsyncMethod).bind(datastore);
-  return vi.spyOn(datastore as any, method).mockImplementation((...args: any[]) =>
+  const original = (repository[method] as AsyncMethod).bind(repository);
+  return vi.spyOn(repository as any, method).mockImplementation((...args: any[]) =>
     when(...args) ? Promise.reject(error) : original(...args)
   );
 }
 
-/** Makes the nth call (1-based) of a datastore method reject; other calls go through. */
-export function failNthCall<T extends object>(datastore: T, method: keyof T & string, nth: number): MockInstance {
+/** Makes the nth call (1-based) of a repository method reject; other calls go through. */
+export function failNthCall<T extends object>(repository: T, method: keyof T & string, nth: number): MockInstance {
   let calls = 0;
-  return failWhen(datastore, method, () => {
+  return failWhen(repository, method, () => {
     calls += 1;
     return calls === nth;
   });
-}
-
-/** True when a NeDB query object has exactly these keys. */
-export function queryHas(...keys: string[]) {
-  return (query: unknown): boolean =>
-    typeof query === 'object' && query !== null &&
-    Object.keys(query).length === keys.length &&
-    keys.every((key) => key in (query as Record<string, unknown>));
 }
 
 /** Silences console output from the API (expected error logs) for the rest of the file. */

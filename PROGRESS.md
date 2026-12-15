@@ -4,18 +4,19 @@ Update this file at the end of every working session. A new session should read 
 
 Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./product%20requirement/07_iterative_implementation_roadmap.md)
 
-Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration + unit tests in `api/test/`, 100% coverage gate) and `npm run typecheck:test --prefix api`. CI pipeline: `.github/workflows/` (see "CI pipeline" in `CLAUDE.md`).
+Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage behind repository ports today (milestone 6.1), moving to PostgreSQL in milestone 6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration + unit tests in `api/test/`, 100% coverage gate) and `npm run typecheck:test --prefix api`. CI pipeline: `.github/workflows/` (see "CI pipeline" in `CLAUDE.md`).
 
-Last updated: 2026-12-15 (UI brought to 100% test coverage and added to the CI gate; git workflow rule added; branch protection on main verified)
+Last updated: 2026-12-15 (milestone 6.1: repository ports and the NeDB adapter)
 
 ## Next session: start here
 
-1. Start **6.1 (repository ports)**. Begin with the git workflow in `CLAUDE.md`: latest `main` → feature branch → PR with auto-merge.
-2. 100% coverage (API and UI) must hold throughout. The in-process API failure tests (`api/test/unit/failures.test.ts`, `internals.test.ts`) spy on NeDB datastores; in 6.1, move that injection to failing repository adapters.
-3. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline:** they must pass *unchanged* after 6.1. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
-4. Open known defects (item 9 under "Known gaps") are good small follow-ups, each through its own PR.
+1. Start **6.2 (PostgreSQL adapter)**. Begin with the git workflow in `CLAUDE.md`: latest `main` → feature branch → PR with auto-merge. 6.2 is large; consider splitting it into PRs: (a) the in-memory adapter plus the shared repository contract suite (run it on NeDB too while NeDB exists), (b) the PostgreSQL adapter, migrations, and the Compose service, (c) switching the runtime and retiring NeDB.
+2. Implement the ports in `api/src/application/persistence.ts` exactly. Each method's doc comment states the guarantee the contract suite must test (for example `reserveSpot`, `claimCancellation`, `consume`, and the unique keys on `insert`). The NeDB unit of work cannot roll back; with PostgreSQL transactions, the compensating steps in enrollment and class booking/cancellation can be simplified once the contract suite proves rollback.
+3. 100% coverage (API and UI) must hold throughout. Failure tests spy on the live repositories (`server.repos`); a few internals tests use the NeDB adapter's raw `stores` for states the ports cannot express (setting `spotsLeft`, bulk ticket updates, removing a studio record), which will need an equivalent on the new adapters.
+4. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline:** they passed *unchanged* after 6.1 and must pass unchanged against PostgreSQL. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
+5. Open known defects (item 9 under "Known gaps") are good small follow-ups, each through its own PR.
 
-The milestone table is in [roadmap §8](./product%20requirement/07_iterative_implementation_roadmap.md). The target design is in [Pillar 8 v2.0.0](./product%20requirement/08_saas_platform_multitenancy.md) and [solution architecture §5.1, §7.4, §7.5, §21](./docs/solution-architecture.md). Do not start multi-tenancy (6.3) or PostgreSQL (6.2) before 6.0 and 6.1 are green. Milestone 6.2 needs a PostgreSQL instance: Docker, or a `DATABASE_URL`. As of 2026-12-14 the development machine has Docker Desktop 29.10 (WSL2 backend, Compose v5.8), Node 24.5, npm 11.10, Git 2.53, and GitHub CLI 2.106. A throwaway `postgres:17` container started and ran queries, including enabling RLS on a table. No project Compose file for PostgreSQL exists yet.
+The milestone table is in [roadmap §8](./product%20requirement/07_iterative_implementation_roadmap.md). The target design is in [Pillar 8 v2.0.0](./product%20requirement/08_saas_platform_multitenancy.md) and [solution architecture §5.1, §7.4, §7.5, §21](./docs/solution-architecture.md). Do not start multi-tenancy (6.3) before 6.2 is green. Milestone 6.2 needs a PostgreSQL instance: Docker, or a `DATABASE_URL`. As of 2026-12-14 the development machine has Docker Desktop 29.10 (WSL2 backend, Compose v5.8), Node 24.5, npm 11.10, Git 2.53, and GitHub CLI 2.106. A throwaway `postgres:17` container started and ran queries, including enabling RLS on a table. No project Compose file for PostgreSQL exists yet.
 
 ## Decisions made
 
@@ -63,7 +64,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 | 3 | Studio offerings, scheduling and retail | **First slice only:** booking, waitlist, and capacity promotion on *seeded* classes. No API to create or edit classes or offerings, no schedule templates, instructors, zone locking, recovery booking, or PT credits. Depth is in the roadmap §8.1 backlog |
 | 4 | Facility maintenance and IoT | **First slice only:** read-only seeded asset list and a maintenance ticket workflow. No asset create/edit, preventive maintenance schedules, escalation, hygiene logs, or turnstile integration. Depth is in the roadmap §8.1 backlog |
 | 5 | Cross-gym network and perks | **First slice only:** static `partnerGyms`, `merchantPerks`, and `loyaltySummary` JSON on the studio record (admin-edited, display-only). No reciprocity rules, roaming checks, usage or points ledger, referrals, or redemption. Depth is in the roadmap §8.1 backlog |
-| 6 | **SaaS platform, multi-tenancy & demo tenants** (re-scoped 2026-12-14) | **6.0 done** (2026-12-14): API integration suite and CI, green in GitHub Actions. 6.1–6.6 not started. Milestones 6.0–6.6 are in the roadmap §8. The earlier self-hosted Phase 6 work (installer, offline license, air-gapped bundles, NeDB backup/update helpers) is **superseded**. Its useful behaviors carry forward (caps → plan limits, license-expiry restriction → tenant suspension, export, diagnostics, and branding → per tenant) and the rest is removed in 6.6 |
+| 6 | **SaaS platform, multi-tenancy & demo tenants** (re-scoped 2026-12-14) | **6.0 done** (2026-12-14): API integration suite and CI, green in GitHub Actions. **6.1 done** (2026-12-15): repository ports, `TenantContext` with one default tenant, a unit-of-work port, and the NeDB adapter; the 6.0 suite passes unchanged. 6.2–6.6 not started. Milestones 6.0–6.6 are in the roadmap §8. The earlier self-hosted Phase 6 work (installer, offline license, air-gapped bundles, NeDB backup/update helpers) is **superseded**. Its useful behaviors carry forward (caps → plan limits, license-expiry restriction → tenant suspension, export, diagnostics, and branding → per tenant) and the rest is removed in 6.6 |
 | 7 | Payment processing and automated billing (final phase) | Deferred. Now also covers platform subscription billing of tenants. Provider selection, credentials, and PCI/compliance readiness are not yet defined |
 
 ## Done
@@ -81,14 +82,14 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 
 1. **Phase 6 (SaaS) work, in order:**
    - **6.0** Test harness and CI. **Done** 2026-12-14.
-   - **6.1** Repository ports. NeDB is imported directly by routes, `membership.ts`, `license.ts`, and `branding.ts`.
+   - **6.1** Repository ports. **Done** 2026-12-15. Only the NeDB adapter imports the driver.
    - **6.2** PostgreSQL adapter and contract suite.
    - **6.3** Multi-tenancy and isolation suite. Today there is one studio record, a global `config`, and global users.
    - **6.4** Platform console, onboarding, plans and seats, suspension.
    - **6.5** Demo tenant factory.
    - **6.6** SaaS operations, and removal of license, installer, and air-gapped code.
 2. **Open platform-owner decisions** (Pillar 8 §9): seat counts per plan, hosting provider and region, demo windows, legal prerequisites (DPA, terms, privacy policy) before the first paying tenant holds real member data.
-3. **Test coverage:** API and UI code are at 100% lines, statements, functions, and branches, enforced by `npm run test:coverage` and CI. Excluded: type-only files and the retired API license files that 6.6 deletes. There are 9 `c8 ignore` sites in the API and 9 `v8 ignore` sites in the UI, each for unreachable code with its reason. Supertest is not used: API integration tests run the API out of process, and API unit tests call the in-process server over HTTP.
+3. **Test coverage:** API and UI code are at 100% lines, statements, functions, and branches, enforced by `npm run test:coverage` and CI. Excluded: type-only files and the retired API license files that 6.6 deletes. There are 8 `c8 ignore` sites in the API and 9 `v8 ignore` sites in the UI, each for unreachable code with its reason. Supertest is not used: API integration tests run the API out of process, and API unit tests call the in-process server over HTTP.
 4. **Superseded and no longer pursued:** Helm/Terraform for customers, customer clean-room install, customer rollback drill, air-gapped validation, license LTS policy. The Docker Compose images remain unverified (Docker is now installed, but the retired images were not built).
 5. **Phase 3–5 depth** is in the roadmap §8.1 backlog, after Phase 6, built tenant-aware.
 6. Phase 7 payment work: processor selection and tokenization, recurring charges, proration, smart payment dunning/retries, payment reconciliation, wallet-pass synchronization, and payment/settlement-dependent retail, network, family, and corporate workflows.
@@ -101,6 +102,29 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - (`ui/test/admin-forms.test.tsx`) **The member editor's duration presets land a day early across daylight saving in US time zones.** `MemberModal.handleDurationPreset` parses the start date as UTC midnight and adds months in local time: in `America/New_York`, "+3 Months" from 2027-01-15 gives 2027-04-14. CI runs in UTC and never saw it.
    - (`ui/test/admin-dashboard.test.tsx`) **Mis-encoded separator in the member directory:** the phone/ID separator renders as `â€¢` instead of `•` (`AdminDashboard.tsx`).
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-15, milestone 6.1: repository ports)
+
+- **Ports** (`api/src/application/persistence.ts`): record types for what only the API stores (`UserAccount`, `SessionRecord`, `ClassBooking`, `AccessPassRecord`, `EnrollmentRecord`), one repository interface per collection (14, including `TenantSettingsRepository` for branding and the access-pass key, and a deployment-wide `LicenseRepository` for the retired license, removed in 6.6), the `UnitOfWork` and `Persistence` interfaces, and the registry (`setPersistence`, `getPersistence`, `repositories()`, `unitOfWork()`). Repositories express the operations the code needs (`reserveSpot`, `claimCancellation`, `consume`, `findPending`, ...), not generic queries, and each states its guarantee.
+- **Tenant context** (`api/src/application/tenancy.ts`): `TenantContext` (`tenantId`, optional `locationId`, `actor`), `DEFAULT_TENANT_ID`, and context builders. Every tenant-owned repository method takes it first. Routes get it from `tenantContext(req)` (`auth.ts`); the lifecycle job and startup use `systemContext(...)`.
+- **NeDB adapter** (`api/src/infrastructure/persistence/nedb/index.ts`): the only importer of the driver. It refuses any tenant but the default one, keeps NeDB's `_id` out of records in both directions, and owns the indexes. Its unit of work serializes units of work and cannot roll back.
+- **Units of work** are used for orientation-request writes (replacing that route's private write lock), the enrollment's account + member + enrollment write, member deletion, the demo reset, and the startup seed. Their compensating steps stay, because NeDB cannot roll back.
+- `db.ts` is gone: startup, the admin bootstrap, seeding, and the demo reset moved to `api/src/application/data-setup.ts`, through the ports. `server.ts` is the composition root. Removing the `db.ts` ↔ `auth.ts` import cycle also removed one `c8 ignore` (a tsx dynamic-import branch).
+- Tests: the integration suite is unchanged. The unit tests moved from NeDB datastores to the repositories: `failures.test.ts` and `internals.test.ts` inject failures by making a repository method fail; `db.test.ts` became `data-setup.test.ts`, with its own adapter. New `persistence.test.ts` covers the registry, tenant contexts, the adapter's tenant guard, `_id` handling, the license store, and unit-of-work ordering. New cases: the admin bootstrap refuses an email held by a non-admin account, and a failed enrollment releases the unit of work.
+- **Observable differences** (none is covered by the 6.0 suite, and none was relied on by the UI):
+  - API responses no longer include NeDB's internal `_id` field on members, classes, studio, tickets, assets, waitlist entries, orientation requests, and export records. A client-sent `_id` is ignored instead of failing the write.
+  - `GET /api/classes?category=` with a non-string value (an array or object from the query parser) is now compared as text instead of being passed into the NeDB query (checked against NeDB directly). A one-element array (`?category[]=HIIT`) matched nothing before and now matches that category; longer arrays still match nothing; an object (`?category[$ne]=HIIT`) acted as a query operator before and now matches nothing.
+  - The startup log for an existing database names the data directory instead of `members.db`.
+  - Enrollment, member deletion, demo reset, and orientation writes now wait for each other in one queue instead of only orientation writes being serialized.
+  - The shared `MaintenanceTicket.eta` type now admits `null` (API and UI), which is what the API already stored.
+
+## Verification (2026-12-15, milestone 6.1)
+
+- `npm test -- test/integration` before changing any test: 12 files, 215 passed + 2 expected failures, with `git status` showing `api/test/` untouched. This is the milestone's parity check.
+- `npm run test:coverage`: API 18 files, 393 passed + 3 expected failures, **100% statements, branches, functions, and lines**, including `src/application/` and the adapter. UI 10 files, 183 passed + 2 expected failures, 100%.
+- `npm run build`, UI lint (exit 0, the known warnings), and both test type-checks pass.
+- No module outside `api/src/infrastructure/persistence/nedb/` imports NeDB; only `server.ts` (the composition root) imports the adapter.
+- Compiled-server smoke test (`node dist/server.js`, temp `DATA_DIR`, `SEED_PROFILE=dev`): the admin bootstrapped, 7 members and 3 classes seeded, sign-in, the member list (no `_id`), diagnostics (`storage: NeDB`), a CSRF-protected `POST /api/seed/reset`, and sign-out worked; a restart loaded the existing data. `npm start` and the Docker stack were not run; the Dockerfile's layout still resolves the seeds folder from the new module location.
 
 ## Scope note (2026-12-15, one-command local run)
 
