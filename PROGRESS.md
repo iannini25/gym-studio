@@ -107,7 +107,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 - The gate fails when it should: adding one untested function to `src/attendance.ts` made `npm run test:coverage` exit 1 (functions 98.61%), naming the file and lines. The function was then removed.
 - `npm run build`, UI lint (exit 0, 5 known warnings), and the test type-check pass.
 - After the final runs, the real `database/data/` still had only its 12 original files with their 2026-10-12 timestamps, and no test temp directories remained.
-- **Not verified yet:** the coverage gate in GitHub Actions on Linux (verify after push).
+- GitHub Actions run [49461030038](https://github.com/palkalaiselvand/gym-studio/actions/runs/49461030038) on commit `a3f0e80` (Ubuntu, Node 24): every step passed, including the 100% coverage gate, and the `api-coverage` report artifact was uploaded.
 
 ## Scope note (2026-12-14, milestone 6.0: test harness and CI)
 
