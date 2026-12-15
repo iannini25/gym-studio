@@ -1,4 +1,5 @@
-import { configDb } from './db.js';
+import { repositories } from './application/persistence.js';
+import type { TenantContext } from './application/tenancy.js';
 
 export interface Branding {
   name: string;
@@ -70,9 +71,8 @@ const MAX_LOGO_LENGTH = 180_000;
 const LOGO_DATA_URL = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-export async function getBranding(): Promise<Branding> {
-  const doc = await configDb.findOneAsync({ key: 'branding' });
-  return { ...DEFAULT_BRANDING, ...(doc?.value || {}) };
+export async function getBranding(ctx: TenantContext): Promise<Branding> {
+  return { ...DEFAULT_BRANDING, ...(await repositories().settings.getBranding(ctx)) };
 }
 
 export function formatMoney(amount: number, branding: Branding): string {

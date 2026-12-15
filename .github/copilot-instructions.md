@@ -26,7 +26,7 @@ Do not infer scope from memory or from unrelated docs alone. The roadmap is the 
   - `api/` is an Express REST API.
   - `ui/` is a React + TypeScript SPA.
 - **Commercial direction (2026-12-14):** The product is a vendor-operated **multi-tenant SaaS**. Each studio business is a tenant with one or more locations and sees only its own data. All tenants share one PostgreSQL database behind loosely coupled repository ports. Tenants get staff seats, and sales can create unlimited expiring demo tenants. The self-hosted model (offline license files, installer, air-gapped bundles) is retired.
-- The database in the current codebase is still NeDB, single studio, accessed directly from routes and services. `api/src/db.ts` is the source of truth for persistent collections and seed initialization until milestone 6.1 moves this behind a NeDB adapter.
+- The database in the current codebase is still NeDB, single studio with one default tenant. Since milestone 6.1, routes, services, and jobs reach it only through the repository ports in `api/src/application/persistence.ts`; the NeDB adapter (`api/src/infrastructure/persistence/nedb/`) is the only code that imports the driver.
 - `database/data/` stores runtime `.db` files. `database/seeds/dev/` (small, one member per lifecycle state) and `database/seeds/demo/` (the full set; default, and what tests count) contain seed JSON used to initialize a clean state, chosen by `SEED_PROFILE`; `database/seeds/` as a whole and becomes demo-tenant templates in milestone 6.5. Never treat `.db` files as source-of-truth seed data.
 - `docs/solution-architecture.md` describes the target multi-tenant PostgreSQL design. Phase 6 milestones migrate toward it step by step. Don't assume a step exists until `PROGRESS.md` says it is done.
 
@@ -43,9 +43,11 @@ Do not infer scope from memory or from unrelated docs alone. The roadmap is the 
 
 ## Project structure
 
-- `api/src/server.ts` initializes the database and mounts routers under `/api`.
+- `api/src/server.ts` is the composition root: it creates the persistence adapter, registers it, initializes data, and mounts routers under `/api`.
 - `api/src/routes/` contains endpoint handlers; each router should be mounted in the server with the correct prefix.
-- `api/src/db.ts` owns datastore creation, indexes, seeding, and reset behavior.
+- `api/src/application/persistence.ts` defines the repository ports, the unit of work, and the registry; `api/src/application/tenancy.ts` defines `TenantContext`.
+- `api/src/infrastructure/persistence/nedb/index.ts` owns datastore creation, indexes, and the NeDB repository implementations.
+- `api/src/application/data-setup.ts` owns startup preparation, the admin bootstrap, seeding, and the demo reset, through the ports.
 - `api/src/types.ts` defines backend domain model types.
 - `ui/src/App.tsx` owns global state and orchestration.
 - `ui/src/components/admin/` and `ui/src/components/member/` contain view logic and feature UI.

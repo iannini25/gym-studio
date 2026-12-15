@@ -5,9 +5,9 @@ import path from 'node:path';
 import { takeCoverage } from 'node:v8';
 import { afterAll } from 'vitest';
 
-// 1. Isolate the worker from real data. src/db.ts opens its datastores at import time, in DATA_DIR or,
-//    when that is unset, in the real database/data/. Any test that imports src/ (even indirectly, for
-//    example through src/branding.ts) would otherwise open and rewrite the real files. Every worker
+// 1. Isolate the worker from real data. src/server.ts opens the NeDB datastores at startup, in DATA_DIR
+//    or, when that is unset, in the real database/data/. A test that starts the server in-process would
+//    otherwise open and rewrite the real files. Every worker
 //    gets its own throwaway directory, and the API's settings are cleared so a developer's shell or
 //    api/.env cannot leak in. Tests that need different settings set them before importing src/.
 //    The directory lives in the run's temporary root, which scripts/vitest.mjs removes after all

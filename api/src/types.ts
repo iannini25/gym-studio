@@ -278,7 +278,7 @@ export interface MaintenanceTicket {
   description: string;
   photoUrls: string[];
   status: MaintenanceStatus;
-  eta?: string;
+  eta?: string | null;
   createdAt: string;
   updatedAt: string;
   resolvedAt?: string;

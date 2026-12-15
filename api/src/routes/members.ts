@@ -9,22 +9,15 @@ import {
   isCalendarDate,
   reconcileMemberLifecycle
 } from '../membership.js';
-import {
-  classBookingsDb,
-  classesDb,
-  enrollmentsDb,
-  membersDb,
-  orientationRequestsDb,
-  sessionsDb,
-  usersDb
-} from '../db.js';
+import { repositories, unitOfWork } from '../application/persistence.js';
+import type { TenantContext } from '../application/tenancy.js';
 import type {
   Member,
   MembershipCancellationReason,
   MembershipFreezeReason,
   MembershipTier
 } from '../types.js';
-import { canAccessMember, requireAuth, requireRoles } from '../auth.js';
+import { canAccessMember, requireAuth, requireRoles, tenantContext } from '../auth.js';
 
 const router = Router();
 
@@ -74,8 +67,8 @@ function getMemberForLifecycle(member: Member): Member {
   return reconcileMemberLifecycle(member);
 }
 
-async function saveLifecycleMember(member: Member): Promise<void> {
-  await membersDb.updateAsync({ id: member.id }, member, {});
+async function saveLifecycleMember(ctx: TenantContext, member: Member): Promise<void> {
+  await repositories().members.save(ctx, member);
 }
 
 function canChangeLifecycle(member: Member): boolean {
@@ -88,28 +81,26 @@ function canChangeLifecycle(member: Member): boolean {
 }
 
 async function updateEnrollmentPayment(
+  ctx: TenantContext,
   memberId: string,
   actorId: string,
   confirmedAt: string,
   status: 'ACTIVE' | 'RENEWED',
   renewalMonths?: number
 ): Promise<void> {
-  const enrollment = await enrollmentsDb.findOneAsync({ memberId });
+  const { enrollments } = repositories();
+  const enrollment = await enrollments.findByMember(ctx, memberId);
   if (!enrollment) return;
-  await enrollmentsDb.updateAsync(
-    { id: enrollment.id },
-    {
-      ...enrollment,
-      status,
-      payment: {
-        status: 'OFFLINE_CONFIRMED',
-        confirmedAt,
-        confirmedBy: actorId,
-        ...(renewalMonths ? { renewalMonths } : {})
-      }
-    },
-    {}
-  );
+  await enrollments.save(ctx, {
+    ...enrollment,
+    status,
+    payment: {
+      status: 'OFFLINE_CONFIRMED',
+      confirmedAt,
+      confirmedBy: actorId,
+      ...(renewalMonths ? { renewalMonths } : {})
+    }
+  });
 }
 
 router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
@@ -119,7 +110,8 @@ router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
 
-    const found = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const found = await repositories().members.findById(ctx, id);
     if (!found) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
@@ -181,7 +173,7 @@ router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
       }
     };
 
-    await saveLifecycleMember(updated);
+    await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: updated });
   } catch (error) {
     console.error('Failed to freeze membership', error);
@@ -196,7 +188,8 @@ router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
 
-    const found = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const found = await repositories().members.findById(ctx, id);
     if (!found) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
@@ -231,7 +224,7 @@ router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
       }
     };
 
-    await saveLifecycleMember(updated);
+    await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: updated });
   } catch (error) {
     console.error('Failed to resume membership', error);
@@ -246,7 +239,8 @@ router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => 
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
 
-    const found = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const found = await repositories().members.findById(ctx, id);
     if (!found) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
@@ -279,7 +273,7 @@ router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => 
       }
     };
 
-    await saveLifecycleMember(updated);
+    await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: updated });
   } catch (error) {
     console.error('Failed to upgrade membership', error);
@@ -294,7 +288,8 @@ router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) =
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
 
-    const found = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const found = await repositories().members.findById(ctx, id);
     if (!found) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
@@ -329,7 +324,7 @@ router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) =
       }
     };
 
-    await saveLifecycleMember(updated);
+    await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: updated });
   } catch (error) {
     console.error('Failed to schedule downgrade', error);
@@ -343,7 +338,8 @@ router.post('/:id/cancel-plan-change', requireAuth, async (req: Request, res: Re
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
-    const found = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const found = await repositories().members.findById(ctx, id);
     if (!found) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
@@ -360,7 +356,7 @@ router.post('/:id/cancel-plan-change', requireAuth, async (req: Request, res: Re
         notes: 'Scheduled plan change cancelled.'
       }
     };
-    await saveLifecycleMember(updated);
+    await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: updated });
   } catch (error) {
     console.error('Failed to cancel scheduled plan change', error);
@@ -375,7 +371,8 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
 
-    const found = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const found = await repositories().members.findById(ctx, id);
     if (!found) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
@@ -431,7 +428,7 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
           notes: `Membership pause accepted until ${endDate}. Payment processing is not configured.`
         }
       };
-      await saveLifecycleMember(updated);
+      await saveLifecycleMember(ctx, updated);
       return res.json({ success: true, data: updated });
     }
 
@@ -452,7 +449,7 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
           notes: `Retention downgrade to ${offerTier} scheduled for ${effectiveDate}. No payment has been collected or scheduled.`
         }
       };
-      await saveLifecycleMember(updated);
+      await saveLifecycleMember(ctx, updated);
       return res.json({ success: true, data: updated });
     }
 
@@ -475,7 +472,7 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
       }
     };
 
-    await saveLifecycleMember(updated);
+    await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: updated });
   } catch (error) {
     console.error('Failed to cancel membership', error);
@@ -488,10 +485,11 @@ router.get('/', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), 
   try {
     const { search, tier, status, payment } = req.query;
 
-    let members: Member[] = await membersDb.findAsync({});
+    const ctx = tenantContext(req);
+    let members: Member[] = await repositories().members.list(ctx);
     members = await Promise.all(members.map(async (member) => {
       const refreshed = getMemberForLifecycle(member);
-      if (refreshed !== member) await saveLifecycleMember(refreshed);
+      if (refreshed !== member) await saveLifecycleMember(ctx, refreshed);
       return refreshed;
     }));
 
@@ -534,13 +532,14 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to view this member' });
     }
-    const found = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const found = await repositories().members.findById(ctx, id);
 
     if (!found) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
     const member = getMemberForLifecycle(found);
-    if (member !== found) await saveLifecycleMember(member);
+    if (member !== found) await saveLifecycleMember(ctx, member);
 
     res.json({ success: true, data: member });
   } catch (err: any) {
@@ -551,7 +550,9 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
 router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const current = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const { enrollments, members } = repositories();
+    const current = await members.findById(ctx, id);
     if (!current) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
@@ -559,7 +560,7 @@ router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'
     if (status !== 'reviewed' && status !== 'review_required') {
       return res.status(400).json({ success: false, error: 'Duplicate review status must be reviewed or review_required' });
     }
-    const updated = {
+    const updated: Member = {
       ...current,
       duplicateReview: {
         status,
@@ -568,14 +569,13 @@ router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'
         reviewedBy: req.authUser!.id
       }
     };
-    await membersDb.updateAsync({ id }, updated, {});
-    const enrollment = await enrollmentsDb.findOneAsync({ memberId: id });
+    await members.save(ctx, updated);
+    const enrollment = await enrollments.findByMember(ctx, id);
     if (enrollment) {
-      await enrollmentsDb.updateAsync(
-        { id: enrollment.id },
-        { ...enrollment, identityReview: { ...enrollment.identityReview, status: status === 'reviewed' ? 'REVIEWED' : 'REVIEW_REQUIRED', reviewedAt: updated.duplicateReview.reviewedAt, reviewedBy: req.authUser!.id } },
-        {}
-      );
+      await enrollments.save(ctx, {
+        ...enrollment,
+        identityReview: { ...enrollment.identityReview, status: status === 'reviewed' ? 'REVIEWED' : 'REVIEW_REQUIRED', reviewedAt: updated.duplicateReview!.reviewedAt, reviewedBy: req.authUser!.id }
+      });
     }
     return res.json({ success: true, data: updated });
   } catch (error) {
@@ -592,7 +592,9 @@ router.put('/:id', requireAuth, async (req: Request, res: Response) => {
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to update this member' });
     }
-    const current = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const { members } = repositories();
+    const current = await members.findById(ctx, id);
 
     if (!current) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
@@ -635,8 +637,8 @@ router.put('/:id', requireAuth, async (req: Request, res: Response) => {
         : current.membership
     };
 
-    await membersDb.updateAsync({ id }, updatedDocument, {});
-    const refreshed = await membersDb.findOneAsync({ id });
+    await members.save(ctx, updatedDocument);
+    const refreshed = await members.findById(ctx, id);
 
     res.json({ success: true, data: refreshed });
   } catch (err: any) {
@@ -648,29 +650,25 @@ router.put('/:id', requireAuth, async (req: Request, res: Response) => {
 router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const removedCount = await membersDb.removeAsync({ id }, {});
+    const ctx = tenantContext(req);
+    const removed = await unitOfWork().run(ctx, async (repos) => {
+      if (!await repos.members.delete(ctx, id)) return false;
+      await repos.orientationRequests.deleteForMember(ctx, id);
 
-    if (removedCount === 0) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    await orientationRequestsDb.removeAsync({ memberId: id }, { multi: true });
-
-    const memberUser = await usersDb.findOneAsync({ memberId: id });
-    if (memberUser) {
-      await usersDb.updateAsync({ id: memberUser.id }, { ...memberUser, active: false }, {});
-      await sessionsDb.removeAsync({ userId: memberUser.id }, { multi: true });
-    }
-    const bookings = await classBookingsDb.findAsync({ memberId: id });
-    for (const booking of bookings) {
-      const cls = await classesDb.findOneAsync({ id: booking.classId });
-      if (cls) {
-        await classesDb.updateAsync(
-          { id: cls.id, spotsLeft: { $lt: cls.capacity } },
-          { $inc: { spotsLeft: 1 } },
-          {}
-        );
+      const memberUser = await repos.users.findByMemberId(ctx, id);
+      if (memberUser) {
+        await repos.users.save(ctx, { ...memberUser, active: false });
+        await repos.sessions.deleteForUser(ctx, memberUser.id);
       }
-      await classBookingsDb.removeAsync({ id: booking.id }, {});
+      for (const booking of await repos.classBookings.listForMember(ctx, id)) {
+        await repos.classes.releaseSpot(ctx, booking.classId);
+        await repos.classBookings.delete(ctx, booking.id);
+      }
+      return true;
+    });
+
+    if (!removed) {
+      return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
 
     res.json({ success: true, message: `Member ${id} deleted successfully` });
@@ -685,7 +683,8 @@ router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async 
     if (req.body?.offlinePaymentConfirmed !== true) {
       return res.status(400).json({ success: false, error: 'Confirm that payment was collected outside this system before activation' });
     }
-    const current = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const current = await repositories().members.findById(ctx, id);
     if (!current) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
@@ -700,7 +699,7 @@ router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async 
     const endDate = current.membership.endDate >= today
       ? current.membership.endDate
       : addMembershipMonths(today, 1);
-    const updated = {
+    const updated: Member = {
       ...current,
       membership: {
         ...current.membership,
@@ -711,8 +710,8 @@ router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async 
         lastOfflinePaymentConfirmation: { confirmedAt, confirmedBy: req.authUser!.id }
       }
     };
-    await membersDb.updateAsync({ id }, updated, {});
-    await updateEnrollmentPayment(id, req.authUser!.id, confirmedAt, 'ACTIVE');
+    await repositories().members.save(ctx, updated);
+    await updateEnrollmentPayment(ctx, id, req.authUser!.id, confirmedAt, 'ACTIVE');
     return res.json({ success: true, data: updated });
   } catch (error) {
     console.error('Failed to activate membership', error);
@@ -731,7 +730,8 @@ router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (re
     if (!Number.isInteger(months) || months < 1 || months > 12) {
       return res.status(400).json({ success: false, error: 'Renewal duration must be between 1 and 12 months' });
     }
-    const current = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const current = await repositories().members.findById(ctx, id);
     if (!current) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
@@ -742,7 +742,7 @@ router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (re
     const baseDate = current.membership.endDate > today ? current.membership.endDate : today;
     const endDate = addMembershipMonths(baseDate, months);
     const confirmedAt = new Date().toISOString();
-    const updated = {
+    const updated: Member = {
       ...current,
       membership: {
         ...current.membership,
@@ -753,8 +753,8 @@ router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (re
         lastOfflinePaymentConfirmation: { confirmedAt, confirmedBy: req.authUser!.id, renewalMonths: months }
       }
     };
-    await membersDb.updateAsync({ id }, updated, {});
-    await updateEnrollmentPayment(id, req.authUser!.id, confirmedAt, 'RENEWED', months);
+    await repositories().members.save(ctx, updated);
+    await updateEnrollmentPayment(ctx, id, req.authUser!.id, confirmedAt, 'RENEWED', months);
     return res.json({ success: true, data: updated });
   } catch (error) {
     console.error('Failed to process renewal request', error);
@@ -772,7 +772,9 @@ router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async 
       return res.status(403).json({ success: false, error: 'You are not authorized to check in this member' });
     }
     /* c8 ignore stop */
-    const current = await membersDb.findOneAsync({ id });
+    const ctx = tenantContext(req);
+    const { members } = repositories();
+    const current = await members.findById(ctx, id);
 
     if (!current) {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
@@ -783,8 +785,8 @@ router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async 
 
     const updatedDocument = recordCheckIn(current, req.body.activity || 'Staff-recorded studio access');
 
-    await membersDb.updateAsync({ id }, updatedDocument, {});
-    const refreshed = await membersDb.findOneAsync({ id });
+    await members.save(ctx, updatedDocument);
+    const refreshed = await members.findById(ctx, id);
 
     res.json({
       success: true,

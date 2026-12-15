@@ -1,25 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { membersDb, orientationRequestsDb } from '../db.js';
-import { requireAuth, requireRoles } from '../auth.js';
+import { repositories, unitOfWork } from '../application/persistence.js';
+import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import type { OrientationRequest } from '../types.js';
 
 const router = Router();
-let writeLock: Promise<void> = Promise.resolve();
-
-async function withWriteLock<T>(operation: () => Promise<T>): Promise<T> {
-  const previous = writeLock;
-  let release!: () => void;
-  writeLock = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await previous;
-  try {
-    return await operation();
-  } finally {
-    release();
-  }
-}
 
 function isCalendarDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -39,7 +24,7 @@ router.get('/me', requireAuth, requireRoles('member'), async (req: Request, res:
     if (!memberId) {
       return res.status(403).json({ success: false, error: 'Member account is not linked to a membership' });
     }
-    const requests: OrientationRequest[] = await orientationRequestsDb.findAsync({ memberId });
+    const requests = await repositories().orientationRequests.listForMember(tenantContext(req), memberId);
     requests.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
     return res.json({ success: true, data: requests });
   } catch (error) {
@@ -63,13 +48,15 @@ router.post('/', requireAuth, requireRoles('member'), async (req: Request, res: 
     if (typeof notes !== 'string' || notes.trim().length > 300) {
       return res.status(400).json({ success: false, error: 'Notes must be 300 characters or fewer' });
     }
-    const member = await membersDb.findOneAsync({ id: memberId });
+    const ctx = tenantContext(req);
+    const member = await repositories().members.findById(ctx, memberId);
     if (!member) {
       return res.status(404).json({ success: false, error: 'Member profile was not found' });
     }
 
-    const orientationRequest = await withWriteLock(async () => {
-      const existing: OrientationRequest | null = await orientationRequestsDb.findOneAsync({ memberId, status: 'pending' });
+    // The unit of work keeps two simultaneous requests from both finding no pending request.
+    const orientationRequest = await unitOfWork().run(ctx, async ({ orientationRequests }) => {
+      const existing = await orientationRequests.findPendingForMember(ctx, memberId);
       if (existing) return null;
       const now = new Date().toISOString();
       const created: OrientationRequest = {
@@ -84,7 +71,7 @@ router.post('/', requireAuth, requireRoles('member'), async (req: Request, res: 
         createdAt: now,
         updatedAt: now
       };
-      await orientationRequestsDb.insertAsync(created);
+      await orientationRequests.insert(ctx, created);
       return created;
     });
 
@@ -104,15 +91,12 @@ router.delete('/:id', requireAuth, requireRoles('member'), async (req: Request, 
     if (!memberId) {
       return res.status(403).json({ success: false, error: 'Member account is not linked to a membership' });
     }
-    const result = await withWriteLock(async () => {
-      const existing: OrientationRequest | null = await orientationRequestsDb.findOneAsync({
-        id: req.params.id,
-        memberId,
-        status: 'pending'
-      });
+    const ctx = tenantContext(req);
+    const result = await unitOfWork().run(ctx, async ({ orientationRequests }) => {
+      const existing = await orientationRequests.findPending(ctx, req.params.id, memberId);
       if (!existing) return null;
       const updated: OrientationRequest = { ...existing, status: 'cancelled', updatedAt: new Date().toISOString() };
-      await orientationRequestsDb.updateAsync({ id: existing.id }, updated, {});
+      await orientationRequests.save(ctx, updated);
       return updated;
     });
     if (!result) {
@@ -125,9 +109,9 @@ router.delete('/:id', requireAuth, requireRoles('member'), async (req: Request, 
   }
 });
 
-router.get('/', requireAuth, requireRoles('admin', 'staff'), async (_req: Request, res: Response) => {
+router.get('/', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
-    const requests: OrientationRequest[] = await orientationRequestsDb.findAsync({});
+    const requests = await repositories().orientationRequests.list(tenantContext(req));
     requests.sort((left, right) =>
       Number(right.status === 'pending') - Number(left.status === 'pending') ||
       right.createdAt.localeCompare(left.createdAt)
@@ -145,11 +129,9 @@ router.patch('/:id/status', requireAuth, requireRoles('admin', 'staff'), async (
     if (status !== 'confirmed' && status !== 'declined') {
       return res.status(400).json({ success: false, error: 'Status must be confirmed or declined' });
     }
-    const updated = await withWriteLock(async () => {
-      const existing: OrientationRequest | null = await orientationRequestsDb.findOneAsync({
-        id: req.params.id,
-        status: 'pending'
-      });
+    const ctx = tenantContext(req);
+    const updated = await unitOfWork().run(ctx, async ({ orientationRequests }) => {
+      const existing = await orientationRequests.findPending(ctx, req.params.id);
       if (!existing) return null;
       const now = new Date().toISOString();
       const request: OrientationRequest = {
@@ -158,7 +140,7 @@ router.patch('/:id/status', requireAuth, requireRoles('admin', 'staff'), async (
         updatedAt: now,
         ...(status === 'confirmed' ? { confirmedAt: now, confirmedBy: req.authUser!.id } : {})
       };
-      await orientationRequestsDb.updateAsync({ id: existing.id }, request, {});
+      await orientationRequests.save(ctx, request);
       return request;
     });
     if (!updated) {

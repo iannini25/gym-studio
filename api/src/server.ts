@@ -1,7 +1,11 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import 'dotenv/config';
-import { initDb } from './db.js';
+import { initializeData } from './application/data-setup.js';
+import { getPersistence, setPersistence } from './application/persistence.js';
+import { createNedbPersistence } from './infrastructure/persistence/nedb/index.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
@@ -15,6 +19,16 @@ import facilityRouter from './routes/facility.js';
 import supportRouter from './routes/support.js';
 import orientationsRouter from './routes/orientations.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
+
+// Composition root: this module chooses the persistence adapter and registers it before startup.
+// Routes, services, and jobs reach storage only through the ports in application/persistence.ts.
+function createPersistence() {
+  // The real data folder is the local-development default. Tests always set DATA_DIR
+  // (test/helpers/setup.ts), so they can never open or rewrite it.
+  /* c8 ignore next */
+  const dataDir = path.resolve(process.env.DATA_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../database/data'));
+  return createNedbPersistence({ dataDir });
+}
 
 const app = express();
 // Tests always set PORT to a free port; 5000 is the local-development default.
@@ -43,7 +57,7 @@ app.get('/api/health', (_req, res) => {
     status: 'online',
     timestamp: new Date().toISOString(),
     service: 'Gym Studio Management API',
-    database: 'NeDB document database'
+    database: getPersistence().description
   });
 });
 
@@ -70,7 +84,8 @@ app.use((_req, res) => {
 async function startServer() {
   try {
     console.log('🚀 Initializing Document Database...');
-    await initDb();
+    setPersistence(createPersistence());
+    await initializeData();
     await processMembershipLifecycle();
     const lifecycleTimer = setInterval(() => {
       void processMembershipLifecycle().catch((error: unknown) => {

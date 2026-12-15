@@ -1,5 +1,6 @@
 import { createPublicKey, verify } from 'node:crypto';
-import { configDb, membersDb, studioDb } from './db.js';
+import { repositories } from './application/persistence.js';
+import type { TenantContext } from './application/tenancy.js';
 
 export type LicenseSku = 'STARTER' | 'GROWTH' | 'ENTERPRISE';
 export type LicenseState = 'active' | 'trial' | 'grace-period' | 'expired' | 'unlicensed';
@@ -96,13 +97,15 @@ async function withCapacityLock<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 async function reserveCapacity(
+  ctx: TenantContext,
   resource: 'member' | 'studio'
 ): Promise<(() => void) | null> {
   return withCapacityLock(async () => {
     const license = await getLicense();
+    const repos = repositories();
     const [members, studios] = await Promise.all([
-      resource === 'member' ? membersDb.countAsync({}) : Promise.resolve(0),
-      resource === 'studio' ? studioDb.countAsync({}) : Promise.resolve(0)
+      resource === 'member' ? repos.members.count(ctx) : Promise.resolve(0),
+      resource === 'studio' ? repos.studio.count(ctx) : Promise.resolve(0)
     ]);
     const reserved = resource === 'member' ? reservedMemberSlots : reservedStudioSlots;
     const limit = resource === 'member' ? license.maxMembers : license.maxStudios;
@@ -121,12 +124,12 @@ async function reserveCapacity(
   });
 }
 
-export function reserveMemberCapacity(): Promise<(() => void) | null> {
-  return reserveCapacity('member');
+export function reserveMemberCapacity(ctx: TenantContext): Promise<(() => void) | null> {
+  return reserveCapacity(ctx, 'member');
 }
 
-export function reserveStudioCapacity(): Promise<(() => void) | null> {
-  return reserveCapacity('studio');
+export function reserveStudioCapacity(ctx: TenantContext): Promise<(() => void) | null> {
+  return reserveCapacity(ctx, 'studio');
 }
 
 export function canonicalLicensePayload(payload: LicensePayload): string {
@@ -316,15 +319,16 @@ function unlicensedConfig(): LicenseConfig {
 }
 
 export async function getLicense(): Promise<LicenseConfig> {
+  const { license } = repositories();
   if (process.env.LICENSE_PUBLIC_KEY) {
-    const doc = await configDb.findOneAsync({ key: 'signed-license' });
-    if (!doc) return unlicensedConfig();
-    return verifySignedLicense(doc.value).license;
+    const signed = await license.getSignedLicense();
+    if (!signed) return unlicensedConfig();
+    return verifySignedLicense(signed).license;
   }
 
   if (process.env.NODE_ENV === 'production') return unlicensedConfig();
-  const doc = await configDb.findOneAsync({ key: 'license' });
-  return evaluateLicense(doc?.value ?? DEFAULT_LICENSE);
+  const stored = await license.getLegacyLicense();
+  return evaluateLicense((stored as Partial<LicenseConfig> | null) ?? DEFAULT_LICENSE);
 }
 
 export function validateLegacyLicense(input: unknown): { value?: LicenseConfig; error?: string } {

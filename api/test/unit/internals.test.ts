@@ -1,13 +1,14 @@
 // States and inputs no public API call can produce: accounts without a membership, profiles deleted
 // behind live logins, forged-but-signed access passes, waitlist entries for deleted members, requests
 // with no body at all (what Express 5 sends), races, and clock-dependent behavior. The in-process
-// server shares its datastores with the test, so the test can create these states directly.
+// server shares its repositories with the test, so the test can create these states directly.
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import crypto from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import type { Server } from 'node:http';
 import express from 'express';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Repositories } from '../../src/application/persistence.js';
 import { createMemberAccount, hashPassword, requireRoles, verifyPassword } from '../../src/auth.js';
 import accessRouter from '../../src/routes/access.js';
 import authRouter from '../../src/routes/auth.js';
@@ -18,18 +19,21 @@ import orientationsRouter from '../../src/routes/orientations.js';
 import { ApiClient, signIn } from '../helpers/client.js';
 import { activeMember, createStaff, setLicense, signInAdmin, todayUtc, addDays, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
+import type { Member } from '../../src/types.js';
 
 const PASSWORD = 'suite-internal-password-1';
 
 let server: InProcessServer;
-let db: InProcessServer['db'];
+let repos: Repositories;
+let ctx: InProcessServer['ctx'];
+let stores: InProcessServer['stores'];
 let admin: ApiClient;
 let staff: ApiClient;
 
 beforeAll(async () => {
   silenceConsole();
   server = await startInProcessServer();
-  db = server.db;
+  ({ repos, ctx, stores } = server);
   admin = await signInAdmin(server);
   staff = (await createStaff(server, admin)).client;
 });
@@ -43,7 +47,7 @@ afterEach(() => {
 /** Inserts a member-role login directly, optionally without a linked membership. */
 async function memberLogin(memberId: string | null): Promise<ApiClient> {
   const email = uniqueEmail('internal');
-  await db.usersDb.insertAsync({
+  await repos.users.insert(ctx, {
     id: `USR-${randomBytes(8).toString('hex')}`,
     email,
     passwordHash: await hashPassword(PASSWORD),
@@ -84,8 +88,8 @@ describe('password hashing', () => {
 
   it('refuses to create a second member account for the same email', async () => {
     const email = uniqueEmail('dup');
-    await createMemberAccount(email, PASSWORD, 'MEM-A');
-    await expect(createMemberAccount(email.toUpperCase(), PASSWORD, 'MEM-B')).rejects.toThrow('An account already exists for this email address');
+    await createMemberAccount(ctx, repos.users, email, PASSWORD, 'MEM-A');
+    await expect(createMemberAccount(ctx, repos.users, email.toUpperCase(), PASSWORD, 'MEM-B')).rejects.toThrow('An account already exists for this email address');
   });
 });
 
@@ -100,23 +104,23 @@ describe('session middleware', () => {
     const token = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const me = (await admin.get('/api/auth/me')).body.data.user;
-    await db.sessionsDb.insertAsync({ tokenHash, csrfToken: 'x', userId: me.id, expiresAt: new Date(Date.now() - 1000).toISOString() });
+    await repos.sessions.insert(ctx, { tokenHash, csrfToken: 'x', userId: me.id, expiresAt: new Date(Date.now() - 1000).toISOString() });
     const client = sessionClient(token);
     const response = await client.get('/api/auth/me');
     expect(response.status).toBe(401);
     expect(response.body.error).toBe('Session expired; sign in again');
     expect(client.sessionCookie).toBeNull();
-    expect(await db.sessionsDb.findOneAsync({ tokenHash })).toBeNull();
+    expect(await repos.sessions.findByTokenHash(ctx, tokenHash)).toBeNull();
   });
 
   it('rejects a session whose account no longer exists', async () => {
     const token = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(token).digest('hex');
-    await db.sessionsDb.insertAsync({ tokenHash, csrfToken: 'x', userId: 'USR-GONE', expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    await repos.sessions.insert(ctx, { tokenHash, csrfToken: 'x', userId: 'USR-GONE', expiresAt: new Date(Date.now() + 60_000).toISOString() });
     const response = await sessionClient(token).get('/api/auth/me');
     expect(response.status).toBe(401);
     expect(response.body.error).toBe('Account is unavailable');
-    expect(await db.sessionsDb.findOneAsync({ tokenHash })).toBeNull();
+    expect(await repos.sessions.findByTokenHash(ctx, tokenHash)).toBeNull();
   });
 
   it('requireRoles answers 401 when no user was authenticated first', () => {
@@ -161,7 +165,7 @@ describe('access pass verification internals', () => {
   beforeAll(async () => {
     member = await activeMember(server, admin);
     await member.client.get('/api/access/pass');
-    secret = Buffer.from((await db.configDb.findOneAsync({ key: 'access-pass-signing-key' })).value, 'hex');
+    secret = Buffer.from((await repos.settings.getAccessPassKey(ctx))!, 'hex');
   });
 
   it.each([
@@ -190,13 +194,15 @@ describe('access pass verification internals', () => {
 
   it('rejects an issued pass whose stored record has expired', async () => {
     const { token } = (await member.client.get('/api/access/pass')).body.data;
-    await db.accessPassesDb.updateAsync({ memberId: member.memberId }, { $set: { expiresAt: new Date(Date.now() - 1000).toISOString() } }, {});
+    // Reissue the same pass with an expiry in the past.
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    await repos.accessPasses.issue(ctx, { memberId: member.memberId, tokenHash, expiresAt: new Date(Date.now() - 1000).toISOString() });
     expect((await staff.post('/api/access/verify', { token })).status).toBe(409);
   });
 
   it('lets only one of two simultaneous verifications of the same pass through', async () => {
     const { token } = (await member.client.get('/api/access/pass')).body.data;
-    vi.spyOn(db.accessPassesDb, 'updateAsync').mockResolvedValueOnce({ numAffected: 0 } as never);
+    vi.spyOn(repos.accessPasses, 'consume').mockResolvedValueOnce(false);
     const response = await staff.post('/api/access/verify', { token });
     expect(response.status).toBe(409);
     expect(response.body.error).toBe('This access pass has already been used');
@@ -205,11 +211,11 @@ describe('access pass verification internals', () => {
 
 describe('waitlist promotion edge cases', () => {
   async function setSpots(classId: string, spotsLeft: number): Promise<void> {
-    await db.classesDb.updateAsync({ id: classId }, { $set: { spotsLeft } }, {});
+    await stores.classes.updateAsync({ id: classId }, { $set: { spotsLeft } }, {});
   }
 
   async function waitlist(classId: string, memberId: string): Promise<void> {
-    await db.classWaitlistDb.insertAsync({
+    await repos.classWaitlist.insert(ctx, {
       id: `W-${randomBytes(6).toString('hex')}`,
       classId,
       memberId,
@@ -231,8 +237,8 @@ describe('waitlist promotion edge cases', () => {
 
     const cancelled = await booker.client.post('/api/classes/CLS-1/cancel');
     expect(cancelled.body.data.promotedMemberId).toBeNull();
-    expect((await db.classWaitlistDb.findOneAsync({ memberId: 'MEM-GHOST' })).status).toBe('cancelled');
-    expect((await db.classesDb.findOneAsync({ id: 'CLS-1' })).spotsLeft).toBe(1);
+    expect((await repos.classWaitlist.findForMember(ctx, 'MEM-GHOST', 'CLS-1'))!.status).toBe('cancelled');
+    expect((await repos.classes.findById(ctx, 'CLS-1'))!.spotsLeft).toBe(1);
   });
 
   it('skips and cancels a waitlist entry for a member who already holds a booking', async () => {
@@ -244,7 +250,7 @@ describe('waitlist promotion edge cases', () => {
 
     const cancelled = await booker.client.post('/api/classes/CLS-1/cancel');
     expect(cancelled.body.data.promotedMemberId).toBeNull();
-    expect((await db.classWaitlistDb.findOneAsync({ waitlistKey: `${holder.memberId}:CLS-1` })).status).toBe('cancelled');
+    expect((await repos.classWaitlist.findForMember(ctx, holder.memberId, 'CLS-1'))!.status).toBe('cancelled');
   });
 
   it('promotes nobody when the freed spot is already gone again', async () => {
@@ -252,27 +258,27 @@ describe('waitlist promotion edge cases', () => {
     await setSpots('CLS-5', 1);
     await booker.client.post('/api/classes/CLS-5/book');
     await waitlist('CLS-5', waiting.memberId);
-    const original = db.classesDb.findOneAsync.bind(db.classesDb);
+    const original = repos.classes.findById.bind(repos.classes);
     let calls = 0;
-    vi.spyOn(db.classesDb, 'findOneAsync').mockImplementation(async (query: unknown) => {
-      const found = await original(query);
+    vi.spyOn(repos.classes, 'findById').mockImplementation(async (context, id) => {
+      const found = await original(context, id);
       calls += 1;
       // The third lookup is the promotion's own capacity check.
-      return calls === 3 ? { ...found, spotsLeft: 0 } : found;
+      return calls === 3 ? { ...found!, spotsLeft: 0 } : found;
     });
     const cancelled = await booker.client.post('/api/classes/CLS-5/cancel');
     expect(cancelled.body.data.promotedMemberId).toBeNull();
     vi.restoreAllMocks();
-    expect((await db.classWaitlistDb.findOneAsync({ waitlistKey: `${waiting.memberId}:CLS-5` })).status).toBe('waiting');
+    expect((await repos.classWaitlist.findForMember(ctx, waiting.memberId, 'CLS-5'))!.status).toBe('waiting');
   });
 });
 
 describe('class cancellation races', () => {
   it('rejects a cancellation that another request already started', async () => {
     const member = await activeMember(server, admin);
-    await db.classesDb.updateAsync({ id: 'CLS-5' }, { $set: { spotsLeft: 5 } }, {});
+    await stores.classes.updateAsync({ id: 'CLS-5' }, { $set: { spotsLeft: 5 } }, {});
     await member.client.post('/api/classes/CLS-5/book');
-    vi.spyOn(db.classBookingsDb, 'updateAsync').mockResolvedValueOnce({ numAffected: 0 } as never);
+    vi.spyOn(repos.classBookings, 'claimCancellation').mockResolvedValueOnce(false);
     const response = await member.client.post('/api/classes/CLS-5/cancel');
     expect(response.status).toBe(409);
     expect(response.body.error).toBe('This class reservation is already being cancelled');
@@ -281,35 +287,35 @@ describe('class cancellation races', () => {
   it('refuses to raise capacity above the class size, and releases the cancellation claim', async () => {
     const member = await activeMember(server, admin);
     await member.client.post('/api/classes/CLS-5/book');
-    const cls = await db.classesDb.findOneAsync({ id: 'CLS-5' });
-    await db.classesDb.updateAsync({ id: 'CLS-5' }, { $set: { spotsLeft: cls.capacity } }, {});
+    const cls = (await repos.classes.findById(ctx, 'CLS-5'))!;
+    await stores.classes.updateAsync({ id: 'CLS-5' }, { $set: { spotsLeft: cls.capacity } }, {});
     const response = await member.client.post('/api/classes/CLS-5/cancel');
     expect(response.status).toBe(409);
     expect(response.body.error).toBe('Class capacity is already restored; contact studio staff');
 
-    await db.classesDb.updateAsync({ id: 'CLS-5' }, { $set: { spotsLeft: cls.capacity - 1 } }, {});
+    await stores.classes.updateAsync({ id: 'CLS-5' }, { $set: { spotsLeft: cls.capacity - 1 } }, {});
     expect((await member.client.post('/api/classes/CLS-5/cancel')).status).toBe(200);
   });
 });
 
 describe('studio record', () => {
   it('answers 404 when there is no studio record', async () => {
-    vi.spyOn(db.studioDb, 'findOneAsync').mockResolvedValueOnce(null);
+    vi.spyOn(repos.studio, 'get').mockResolvedValueOnce(null);
     expect((await new ApiClient(server.baseUrl).get('/api/studio')).status).toBe(404);
   });
 
   it('creates the studio record when none exists, within the licensed studio limit', async () => {
-    vi.spyOn(db.studioDb, 'findOneAsync').mockResolvedValueOnce(null);
+    vi.spyOn(repos.studio, 'get').mockResolvedValueOnce(null);
     const blocked = await admin.put('/api/studio', { name: 'Second Studio' });
     expect(blocked.status).toBe(403);
     expect(blocked.body.error).toBe('The deployment has reached its licensed studio limit.');
 
     await setLicense(admin, { sku: 'GROWTH', maxStudios: 3, features: ['member-directory', 'class-booking', 'facility-ops', 'brand-customization', 'network-roaming'] });
-    vi.spyOn(db.studioDb, 'findOneAsync').mockResolvedValueOnce(null);
+    vi.spyOn(repos.studio, 'get').mockResolvedValueOnce(null);
     const created = await admin.put('/api/studio', { name: 'Second Studio' });
     expect(created.status, created.text).toBe(200);
     expect(created.body.data.name).toBe('Second Studio');
-    await db.studioDb.removeAsync({ name: 'Second Studio' }, {});
+    await stores.studio.removeAsync({ name: 'Second Studio' }, {});
     await setLicense(admin);
   });
 });
@@ -326,9 +332,9 @@ describe('diagnostics and facility ordering', () => {
   });
 
   it('orders assets by tag within a zone and ranks unknown severities last', async () => {
-    await db.facilityAssetsDb.insertAsync({ id: 'AST-T1', tagCode: 'AAA-01', locationZone: 'Main Entrance', status: 'Operational' });
-    await db.maintenanceTicketsDb.insertAsync({ id: 'T-P9', assetId: 'AST-T1', severity: 'P9', status: 'Open', createdAt: new Date(Date.now() - 1000).toISOString() });
-    await db.maintenanceTicketsDb.insertAsync({ id: 'T-P8', assetId: 'AST-T1', severity: 'P8', status: 'Open', createdAt: new Date().toISOString() });
+    await repos.facilityAssets.insertMany(ctx, [{ id: 'AST-T1', tagCode: 'AAA-01', locationZone: 'Main Entrance', status: 'Operational' } as never]);
+    await repos.maintenanceTickets.insert(ctx, { id: 'T-P9', assetId: 'AST-T1', severity: 'P9', status: 'Open', createdAt: new Date(Date.now() - 1000).toISOString() } as never);
+    await repos.maintenanceTickets.insert(ctx, { id: 'T-P8', assetId: 'AST-T1', severity: 'P8', status: 'Open', createdAt: new Date().toISOString() } as never);
 
     const assets = (await new ApiClient(server.baseUrl).get('/api/facility/assets')).body.data.filter((asset: any) => asset.locationZone === 'Main Entrance');
     expect(assets.map((asset: any) => asset.tagCode)).toEqual(['AAA-01', 'GATE-02-ENTRY']);
@@ -336,15 +342,15 @@ describe('diagnostics and facility ordering', () => {
     // Unknown severities rank after P1-P3, newest first among equals.
     expect(tickets.slice(-2).map((ticket: any) => ticket.id)).toEqual(['T-P8', 'T-P9']);
 
-    await db.maintenanceTicketsDb.updateAsync({}, { $set: { status: 'Open', severity: 'P9' } }, { multi: true });
+    await stores.maintenanceTickets.updateAsync({}, { $set: { status: 'Open', severity: 'P9' } }, { multi: true });
     expect((await new ApiClient(server.baseUrl).get('/api/facility/summary')).body.data.nextEscalation.severity).toBe('P9');
-    await db.maintenanceTicketsDb.updateAsync({}, { $set: { status: 'Closed' } }, { multi: true });
+    await stores.maintenanceTickets.updateAsync({}, { $set: { status: 'Closed' } }, { multi: true });
     expect((await new ApiClient(server.baseUrl).get('/api/facility/summary')).body.data.nextEscalation).toBeNull();
   });
 });
 
 describe('lifecycle reconciliation on read and in the background', () => {
-  function pausedMember(id: string) {
+  function pausedMember(id: string): Member {
     return {
       id,
       name: 'Paused Member',
@@ -358,21 +364,21 @@ describe('lifecycle reconciliation on read and in the background', () => {
         endDate: addDays(todayUtc(), 30),
         freeze: { startDate: addDays(todayUtc(), -20), endDate: addDays(todayUtc(), -1), reason: 'travel' }
       }
-    };
+    } as unknown as Member;
   }
 
   it('saves the reconciled state when a single member is read', async () => {
-    await db.membersDb.insertAsync(pausedMember('MEM-PAUSED-1'));
+    await repos.members.insert(ctx, pausedMember('MEM-PAUSED-1'));
     const response = await admin.get('/api/members/MEM-PAUSED-1');
     expect(response.body.data.membership.status).toBe('active');
-    expect((await db.membersDb.findOneAsync({ id: 'MEM-PAUSED-1' })).membership.status).toBe('active');
+    expect((await repos.members.findById(ctx, 'MEM-PAUSED-1'))!.membership.status).toBe('active');
   });
 
   it('reconciles members on the background timer', async () => {
-    await db.membersDb.insertAsync(pausedMember('MEM-PAUSED-2'));
+    await repos.members.insert(ctx, pausedMember('MEM-PAUSED-2'));
     server.runLifecycleTick();
     await vi.waitFor(async () => {
-      expect((await db.membersDb.findOneAsync({ id: 'MEM-PAUSED-2' })).membership.status).toBe('active');
+      expect((await repos.members.findById(ctx, 'MEM-PAUSED-2'))!.membership.status).toBe('active');
     });
   });
 });
@@ -422,7 +428,7 @@ describe('requests without a body', () => {
   it('answers facility, orientation, account, enrollment, and access routes sensibly', async () => {
     expect((await as(staff).post('/api/facility/tickets')).status).toBe(400);
     expect((await as(staff).post('/api/facility/assets/AST-1001/report')).status).toBe(400);
-    const ticketId = (await db.maintenanceTicketsDb.findOneAsync({})).id;
+    const ticketId = (await repos.maintenanceTickets.list(ctx))[0].id;
     const reopened = await as(staff).patch(`/api/facility/tickets/${ticketId}/status`);
     expect(reopened.status).toBe(200);
     expect(reopened.body.data.status).toBe('Open');
@@ -431,7 +437,7 @@ describe('requests without a body', () => {
     expect((await as(staff).patch('/api/orientations/x/status')).status).toBe(400);
 
     expect((await as(admin).post('/api/auth/users')).status).toBe(400);
-    const staffId = (await db.usersDb.findOneAsync({ role: 'staff' })).id;
+    const staffId = (await repos.users.listByRoles(ctx, ['staff']))[0].id;
     expect((await as(admin).patch(`/api/auth/users/${staffId}`)).status).toBe(200);
     expect((await new ApiClient(base).post('/api/auth/login')).status).toBe(400);
     expect((await new ApiClient(base).post('/api/enrollments')).status).toBe(400);

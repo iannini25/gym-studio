@@ -1,12 +1,12 @@
 import { Router, Request, Response } from 'express';
-import { getDefaultSeedCounts, resetDb } from '../db.js';
+import { getDefaultSeedCounts, resetDemoData } from '../application/data-setup.js';
 import { getLicense } from '../license.js';
-import { requireAuth, requireRoles } from '../auth.js';
+import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 
 const router = Router();
 
 // POST /api/seed/reset - Reset database back to default seed data
-router.post('/reset', requireAuth, requireRoles('admin'), async (_req: Request, res: Response) => {
+router.post('/reset', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
     const [license, seedCounts] = await Promise.all([getLicense(), getDefaultSeedCounts()]);
     if (seedCounts.members > license.maxMembers || seedCounts.studios > license.maxStudios) {
@@ -15,7 +15,7 @@ router.post('/reset', requireAuth, requireRoles('admin'), async (_req: Request, 
         error: "The default seed data exceeds this deployment's licensed capacity; database reset was not performed."
       });
     }
-    await resetDb();
+    await resetDemoData(tenantContext(req));
     res.json({
       success: true,
       message: 'Database has been reset to original seed documents'
