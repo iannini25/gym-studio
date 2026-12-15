@@ -1,0 +1,82 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this repo is
+
+A phased gym/studio membership management app: an Express + TypeScript REST API (`api/`), a React 19 + Vite SPA (`ui/`), and NeDB file storage (`database/`). It is built in roadmap phases, and phase ordering matters more than feature richness.
+
+**Direction (decided 2026-12-14):** The app is becoming a **vendor-operated multi-tenant SaaS**.
+- Each studio business is a tenant with one or more locations, and every tenant sees only its own data.
+- All tenants share one PostgreSQL database, accessed through loosely coupled repository ports.
+- Each tenant gets a set number of staff seats.
+- Sales can create unlimited, expiring demo tenants.
+
+The earlier self-hosted, licensed model is retired. Today's code is still single-studio NeDB; the migration is Phase 6 milestones 6.0–6.6.
+
+Before starting new feature work, read these in order:
+1. `PROGRESS.md`: current phase status, decisions made, known gaps, and **"Next session: start here"**. Update it at the end of a working session.
+2. `product requirement/07_iterative_implementation_roadmap.md`: the authoritative phase sequence (Phase 6 milestone table in §8).
+3. The PRD for the active phase. For Phase 6 that is `product requirement/08_saas_platform_multitenancy.md`. Then read `docs/solution-architecture.md` §5.1 (repository ports), §7.4 (tenancy and RLS), §7.5 (collection mapping), and §21 (migration path).
+
+`.github/copilot-instructions.md` holds the same agent rules in longer form.
+
+## Commands
+
+Run these from the repo root. Each package has its own `node_modules`, so run `npm install` in `api/` and `ui/` separately.
+
+| Purpose | Command |
+| --- | --- |
+| Build API + UI (main validation gate) | `npm run build` |
+| Build one side | `npm run build:api` / `npm run build:ui` |
+| Lint UI (oxlint) | `npm run lint --prefix ui` |
+| API dev (tsx watch, port 5000) | `npm run dev:api` |
+| UI dev (Vite, port 5173) | `npm run dev:ui` |
+| Run built API | `npm run start:api` |
+| License keygen / sign (retired model; removed in milestone 6.6) | `npm --prefix api run license:keygen` / `npm --prefix api run license:sign` |
+
+**There is no test runner or test suite yet.** Milestone 6.0 adds one, plus CI. Once it exists, document its commands here. Until then, validation means a TypeScript build, UI lint, and isolated API smoke tests. To run a smoke test, start the API against a throwaway data dir so the real `database/data/` is left alone: set `DATA_DIR=<temp dir>`, `PORT=5150`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` (12+ chars), then hit the endpoints with curl. Authenticated mutations need the session cookie plus the `X-CSRF-Token` header returned by `/api/auth/login` or `/api/auth/me`.
+
+The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_EMAIL`/`ADMIN_PASSWORD` bootstrap the first admin. Other env vars: `UI_ORIGINS` (CORS allowlist, credentials enabled), `STUDIO_ID`, `NODE_ENV`, `LICENSE_PUBLIC_KEY`, `APP_VERSION`.
+
+## Architecture: current vs. target
+
+- **The runtime database is NeDB today** (`@seald-io/nedb`), one `.db` file per collection, single studio, with no tenant model. Route handlers and services import datastores from `db.ts` directly. `docs/solution-architecture.md` is the **target** design (multi-tenant PostgreSQL behind repository ports) and is now the active migration target. `database/schema.sql` and the README's MongoDB mention are stale.
+- **Migration rules (Phase 6):**
+  - Follow the milestone order: 6.0 tests → 6.1 ports → 6.2 PostgreSQL → 6.3 tenancy → 6.4 platform console and seats → 6.5 demo tenants → 6.6 ops and retirement.
+  - Code written from 6.1 onward accesses data **only through repository ports**. No driver, NeDB, or SQL imports outside `infrastructure/persistence/<adapter>/`.
+  - Tenant-owned repository methods take a `TenantContext` first.
+  - The tenant comes from the server session or the URL slug, never from the request body.
+  - Every tenant-scoped endpoint needs a cross-tenant isolation test (from 6.3).
+- `api/src/db.ts` is the source of truth for collections, unique indexes, seeding, and reset until 6.1 moves this behind the NeDB adapter. To add a collection, add its datastore and indexes there. If the collection holds member data, also handle it in seed reset (`routes/seed.ts`), member deletion, and the admin export (`routes/support.ts`). After 6.3, it must also go into tenant export, tenant deletion, and the isolation suite.
+- Seed data lives in `database/seeds/*.json`. `database/data/*.db` is generated runtime state: never treat it as seed data and never commit it.
+
+### API (`api/src`)
+- `server.ts` mounts each router under `/api/<name>`. Route paths are relative to the mount point. On startup it also runs `processMembershipLifecycle()`, then repeats it every 60s to reconcile scheduled pauses, tier changes, and cancellations (`membership.ts` → `reconcileMemberLifecycle`).
+- ESM with `NodeNext` resolution: relative imports **must** use `.js` extensions.
+- Response envelope everywhere: `{ success: true, data }` or `{ success: false, error }`.
+- `auth.ts` is the security core:
+  - Login uses scrypt password hashes. Sessions are opaque tokens stored by hash in HttpOnly cookies.
+  - `requireAuth` enforces CSRF on every non-GET request.
+  - `requireRoles(...)` checks the four roles: `admin`, `staff`, `franchise-owner`, `member`.
+  - `canAccessMember` limits members to their own record.
+- **License gating is wired into `requireAuth`** (retired model: replaced by plan entitlements and tenant suspension in 6.4, removed in 6.6). Until then: in production, when the license is expired or missing, admin writes are denied. `canRunWithoutActiveLicense` exempts logout, license renewal, access verify, check-in, and `/api/facility/*`. Per-feature checks use `requireLicenseFeature(...)`. Member caps go through `reserveMemberCapacity()`, a serialized reservation that must be released. All of this lives in `license.ts`, with Ed25519 offline verification and fail-closed behavior. An unsigned `PUT /api/license` is allowed outside production only.
+- `api/src/types.ts` (backend) and `ui/src/types/index.ts` (frontend) mirror each other. When an API contract changes, update both, and update the matching service methods.
+
+### UI (`ui/src`)
+- `App.tsx` owns global state (session user, members, studio) and orchestration. It routes to `components/admin/AdminDashboard` or `components/member/MemberPortal` based on role.
+- All network access goes through `services/apiService.ts`. It sends cookies, attaches the CSRF token on mutations, and unwraps the envelope. The base URL is `VITE_API_URL`, else `http://localhost:5000/api` in dev or same-origin `/api` in prod. `services/storageService.ts` is the only place localStorage is touched. Member PII and writes must not fall back to localStorage. Don't put fetch or localStorage calls in components.
+- `branding/BrandingProvider.tsx` applies the admin-configured name, logo, color, theme, font, and currency to the whole UI. Branding comes from public `GET /api/branding` and is stored in `config.db`, which survives demo resets. Changing currency changes formatting only and never converts prices.
+
+### Deployment (`deployment/`)
+Single-host Docker Compose reference: an API image plus an nginx UI image that proxies `/api`. The Node scripts are `install.mjs` (first-run), `backup.mjs`, `update.mjs`, and `images.mjs` (signed air-gapped bundles), plus `api/scripts/data-maintenance.mjs`, which does hash-verified NeDB backup and restore. The runbook is `docs/phase6-customer-deployment.md`.
+
+All of this belongs to the **retired self-hosted model**. Don't extend it; 6.6 replaces it with vendor hosting (containers plus PostgreSQL) and removes the customer installer, air-gapped bundles, and NeDB scripts. Docker has not been available in past implementation environments, so the Compose flows are unverified, and milestone 6.2 needs Docker or a `DATABASE_URL` for PostgreSQL.
+
+## Scope rules
+
+- **Payments are deferred to Phase 7**, including billing tenants for plans and seats (manual platform-admin changes until then). Don't add card or bank collection, tokenization, recurring billing, proration, refunds, dunning, or wallet-pass sync. Activation and renewal record a staff confirmation that payment was collected outside the app. Lifecycle features (pause, plan change, cancel, retention) only create records.
+- Implement the minimum slice of the active phase only. The active phase is **Phase 6, re-scoped to SaaS multi-tenancy**: one milestone at a time, starting with 6.0. Check `PROGRESS.md`. Don't add Phase 3–5 depth (roadmap §8.1 backlog) until Phase 6 is done, so new features are built tenant-aware.
+- A studio can only see its own data. Never add a query, job, export, or endpoint that can return another tenant's records. Platform users (`platform-admin`, `platform-sales`) see tenant metadata only, never member data. Demo reset or seed operations may only ever touch demo tenants.
+- Full-stack features change the API and the UI in the same change, with types kept in sync.
+- Don't present unverified work as done. `PROGRESS.md` records what was actually verified and what was not.

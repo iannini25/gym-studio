@@ -42,7 +42,9 @@ The sample waiver requires legal review. SMS onboarding, automated calendar book
 
 Submitting a preference does not book a calendar slot or send a notification. Staff confirmation is handled in the admin dashboard; displayed times are studio-local preferences and staff must follow up through existing channels.
 
-## License and support operations (Phase 6)
+## License and support operations (former Phase 6, superseded)
+
+> **Superseded 2026-12-14.** The product is moving to a multi-tenant SaaS. License files are replaced by tenant plans and suspension (milestone 6.4), and export and diagnostics become tenant-scoped. The license code below is removed in milestone 6.6. See [Pillar 8](../product%20requirement/08_saas_platform_multitenancy.md).
 
 `GET /api/license` reports the local deployment license state. In production, configure `LICENSE_PUBLIC_KEY` with the vendor's Ed25519 public key and import a signed file through `POST /api/license/import` as an admin. The API validates and stores the envelope locally; license checks do not contact a vendor service. Unsigned `PUT /api/license` is limited to non-production demo use.
 

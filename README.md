@@ -40,11 +40,16 @@ Open `http://localhost:5173` in your browser. The UI will automatically detect a
 
 ---
 
-## Customer Deployment (Phase 6 Reference)
+## Product Direction: Multi-Tenant SaaS (Phase 6)
 
-A self-hosted Docker Compose reference, first-run installer, offline signed-license workflow, manual backup/restore helpers, update/rollback helper, customer data export, and support diagnostics are documented in [docs/phase6-customer-deployment.md](docs/phase6-customer-deployment.md). To run the installer, use `node deployment/install.mjs`.
+As of 2026-12-14 the product is being turned into a **vendor-operated multi-tenant SaaS**:
+- each studio business is an isolated tenant with one or more locations and a number of staff seats;
+- all tenants share one PostgreSQL database behind loosely coupled repository interfaces;
+- the sales team can create unlimited, expiring demo studios.
 
-This is not yet a production-ready or fully productized release: cloud templates, Helm, air-gapped delivery, a release registry, complete license-cap enforcement, scheduled off-host backups, and independent clean-room/rollback validation remain outstanding.
+See [Pillar 8](product%20requirement/08_saas_platform_multitenancy.md), the [roadmap](product%20requirement/07_iterative_implementation_roadmap.md) (Phase 6 milestones 6.0–6.6), and [PROGRESS.md](PROGRESS.md). **The running code is still the single-studio NeDB version described below.**
+
+The earlier self-hosted tooling (Docker Compose installer, offline signed licenses, air-gapped bundles, NeDB backup and update helpers) is documented in [docs/phase6-customer-deployment.md](docs/phase6-customer-deployment.md). It is **superseded** and will be removed in milestone 6.6.
 
 ---
 
@@ -53,7 +58,7 @@ This is not yet a production-ready or fully productized release: cloud templates
 - **Storage**: Persistent collection files stored in `database/data/` (`members.db`, `studio.db`, `classes.db`, `enrollments.db`).
 - **Initial Seeds**: Tracked in `database/seeds/` (`members.json`, `studio.json`).
 
-> The database section and running code describe the current demo scaffold. The production target is self-hosted PostgreSQL Community Edition, an open-source database with no license fee; infrastructure and operations may still have costs. The current demo database is unchanged. See [docs/solution-architecture.md](docs/solution-architecture.md).
+> The database section and running code describe the current single-studio scaffold. The target is one shared, multi-tenant PostgreSQL database accessed only through repository ports, with row-level security for tenant isolation (Phase 6 milestones 6.1–6.3). See [docs/solution-architecture.md](docs/solution-architecture.md).
 
 ---
 

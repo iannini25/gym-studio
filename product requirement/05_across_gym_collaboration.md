@@ -16,7 +16,12 @@ Members increasingly expect their membership to travel with them — whether roa
 - Onboard new partner/franchise locations to the network in **< 1 business day** via self-service partner portal.
 - Integrate with at least one major third-party aggregator (ClassPass/Wellhub) with real-time two-way booking sync.
 
-> **Deployment Model Note:** Since this platform is sold and deployed independently onto each customer's own infrastructure (see [`08_productization_licensing_deployment.md`](file:///c:/Source/antigravitytest/product%20requirement/08_productization_licensing_deployment.md)), Epics 5.1–5.3 natively cover roaming **within a single customer's own multi-location/franchise deployment** out of the box, with zero vendor-hosted dependency. True cross-*customer* roaming (e.g., independently-deployed Gym Chain A and Gym Chain B members roaming into each other's facilities) requires the optional, separately-licensed, vendor-hosted **Network Hub add-on** (Pillar 8, §6) that participating deployments opt into via the API/webhook layer. This is the one scenario in the entire platform that inherently cannot be fully self-hosted by a single customer, since it requires a shared rendezvous point between independently operated instances.
+> **Tenancy Model Note (updated 2026-12-14):** The platform is a multi-tenant SaaS in which each studio business is an isolated tenant (see [`08_saas_platform_multitenancy.md`](./08_saas_platform_multitenancy.md)).
+> - **Within one tenant:** Epics 5.1–5.3 natively cover roaming between that tenant's own locations (a chain or franchise group).
+> - **Between tenants:** For example, Gym Chain A members visiting independent Studio B. This is an **opt-in network feature inside the platform**: both tenants must record a mutual network agreement before any data flows. A roaming check exchanges only the minimum entitlement data needed for an access decision (eligible or not, remaining visit quota, a member reference). It never exposes either tenant's member directory, and every cross-tenant access decision is recorded in both tenants' usage ledgers.
+> - Without an agreement, the default tenant isolation applies in full.
+> - Cross-tenant roaming is built after Phase 6, in the feature-depth backlog. Settlement and payouts remain Phase 7.
+> - The former vendor-hosted "Network Hub" add-on is no longer needed, because every tenant already runs on the same platform.
 
 ---
 

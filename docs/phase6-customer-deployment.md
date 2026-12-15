@@ -1,5 +1,7 @@
 # Customer Deployment and Phase 6 Operations
 
+> **SUPERSEDED (2026-12-14).** The product is no longer installed by customers. It is operated by the vendor as a multi-tenant SaaS (see [Pillar 8](../product%20requirement/08_saas_platform_multitenancy.md) and [roadmap Phase 6](../product%20requirement/07_iterative_implementation_roadmap.md)). This runbook is kept only as a historical reference for the self-hosted tooling that still exists in the repository. Do not extend it. It and the tooling it describes are removed in Phase 6 milestone 6.6, which also adds a vendor hosting and operations runbook.
+
 This guide describes the self-hosted Docker Compose reference deployment currently provided by the repository. It is a working single-host baseline, not a certification that every Phase 6 exit criterion has passed. The database remains NeDB, data is stored on a Docker volume, and TLS is terminated by a customer-managed reverse proxy. Signed air-gapped image bundles are supported; cloud/IaC and Kubernetes deployment profiles are not included.
 
 ## Requirements

@@ -4,18 +4,35 @@ Update this file at the end of every working session. A new session should read 
 
 Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./product%20requirement/07_iterative_implementation_roadmap.md)
 
-Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. There is no test runner; use isolated API smoke tests (temp `DATA_DIR`, `PORT=5150`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`).
+Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. There is no test runner; use isolated API smoke tests (temp `DATA_DIR`, `PORT=5150`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`).
 
-Last updated: 2026-11-11 (off-host backup automation and signed air-gapped image bundles added; Phase 6 exit criteria remain outstanding)
+Last updated: 2026-12-14 (documentation-only session: commercial model changed to multi-tenant SaaS; Phase 6 re-scoped; no code changed)
+
+## Next session: start here
+
+Implement **Phase 6 milestone 6.0 (test harness & CI)**, then 6.1 (repository ports). The milestone table is in [roadmap §8](./product%20requirement/07_iterative_implementation_roadmap.md). The target design is in [Pillar 8 v2.0.0](./product%20requirement/08_saas_platform_multitenancy.md) and [solution architecture §5.1, §7.4, §7.5, §21](./docs/solution-architecture.md). Do not start multi-tenancy (6.3) or PostgreSQL (6.2) before 6.0 and 6.1 are green. Milestone 6.2 needs a PostgreSQL instance: Docker, or a `DATABASE_URL`. Docker was not installed on the development machine as of 2026-12-14.
 
 ## Decisions made
+
+### 2026-12-14: SaaS pivot (supersedes the self-hosted/licensed model)
+- **Commercial model:** The vendor operates a multi-tenant SaaS. Each studio business is a **tenant** (a customer). The self-hosted model (offline signed license files, customer installer, air-gapped bundles, customer-run updates) is **retired**. Its code is removed in milestone 6.6.
+- **Tenant = a studio business with one or more locations.** The tenant is the data-isolation boundary. Locations share the tenant's members, staff, branding, and catalog.
+- **Data store:** One shared **PostgreSQL** database for all tenants. Every tenant-owned row has `tenant_id`, enforced by tenant-aware repositories and PostgreSQL row-level security, and proven by a cross-tenant isolation test suite.
+- **Loose coupling of persistence is a hard requirement:** Business logic depends only on repository interfaces (ports). Driver, SQL, and migration code lives only in adapters. A shared repository contract suite runs on every adapter (PostgreSQL plus in-memory), so moving to another database technology means writing a new adapter.
+- **Seats:** Active staff-side tenant users (`admin`, `staff`, `franchise-owner`) consume seats. Members do not. Plan limits (seats, locations, active members, features) replace license SKUs and caps.
+- **Sales demos:** `platform-sales` users can create unlimited demo tenants from seed templates. Demos expire (default 14 days) and are purged automatically, and can be reset. The global `/api/seed/reset` goes away.
+- **A studio can see only its own data.** Platform users manage tenant metadata only and cannot read member data.
+- **Suspension replaces license expiry:** It restricts tenant admin writes only. Member access, check-in, and facility safety keep working.
+- Recommended defaults for open items (path-based `/t/{slug}` addressing, demos on the production platform, one account per tenant, no platform support access yet, and others) are listed in Pillar 8 §9. Implementation may proceed on them; record any change here.
+
+### Earlier decisions (still valid unless superseded above)
 
 - All payment processing is deferred to a distinct final phase after productization: no payment tokenization, processor charges, automated recurring billing, proration, processor-backed dunning, wallet payment-pass synchronization, retail payment settlement, or family/corporate billing is implemented before then.
 - Until contract terms are captured, cancellation takes effect after the recorded membership end date and access remains available through that date.
 - Membership pause, scheduled plan changes, cancellation requests, and retention offers are lifecycle records only; the app does not collect payment data or process charges/refunds.
-- Authentication is database-driven (scrypt passwords, HttpOnly cookie sessions, CSRF token). There is no external identity provider.
-- Roles: admin, staff, franchise-owner, member.
-- License reductions grandfather existing records and deny operations that add licensed usage after the cap is reached.
+- Authentication is database-driven (scrypt passwords, HttpOnly cookie sessions, CSRF token). There is no external identity provider. This stays in the SaaS model, with separate tenant and platform accounts.
+- Tenant roles: admin, staff, franchise-owner, member. Platform roles (new in 6.4): platform-admin, platform-sales.
+- Cap reductions grandfather existing records and deny operations that add usage after the cap is reached. Originally a license rule, this now applies to plan seat, location, and member limits.
 
 ## Phase status
 
@@ -25,11 +42,11 @@ Last updated: 2026-11-11 (off-host backup automation and signed air-gapped image
 | 1 | Members enrollment and digital membership | Done, except payment (deferred) |
 | Branding (Epic 8.4 subset) | Admin-configurable name, logo, currency, primary color, theme, and font family | Done (commit `9113ce9`; theme/font added 2026-10-13) |
 | 2 | Membership lifecycle (non-payment scope) | Done: scheduled pause/resume, renewal-date plan changes, end-of-term cancellation, exit reasons, retention offers, and lifecycle metrics. Billing-dependent behavior deferred to Phase 7 |
-| 3 | Studio offerings, scheduling and retail | Done: waitlist enrollment, capacity promotion, and class scheduling affordances shipped |
-| 4 | Facility maintenance and IoT | Done: asset registry and maintenance ticket workflow shipped in the operating dashboard |
-| 5 | Cross-gym network and perks | Done: partner-network, loyalty passport, and merchant-perk marketplace surfaced in the studio detail experience |
-| 6 | Productization and customer-deployed readiness | In progress: Compose install, offline license enforcement, scheduled off-host backup helper, signed air-gapped image bundles, export, and diagnostics added; infrastructure templates and external validation remain |
-| 7 | Payment processing and automated billing (final phase) | Deferred: provider selection, credentials, and PCI/compliance readiness are not yet defined |
+| 3 | Studio offerings, scheduling and retail | **First slice only:** booking, waitlist, and capacity promotion on *seeded* classes. No API to create or edit classes or offerings, no schedule templates, instructors, zone locking, recovery booking, or PT credits. Depth is in the roadmap §8.1 backlog |
+| 4 | Facility maintenance and IoT | **First slice only:** read-only seeded asset list and a maintenance ticket workflow. No asset create/edit, preventive maintenance schedules, escalation, hygiene logs, or turnstile integration. Depth is in the roadmap §8.1 backlog |
+| 5 | Cross-gym network and perks | **First slice only:** static `partnerGyms`, `merchantPerks`, and `loyaltySummary` JSON on the studio record (admin-edited, display-only). No reciprocity rules, roaming checks, usage or points ledger, referrals, or redemption. Depth is in the roadmap §8.1 backlog |
+| 6 | **SaaS platform, multi-tenancy & demo tenants** (re-scoped 2026-12-14) | **Not started.** Milestones 6.0–6.6 are in the roadmap §8. The earlier self-hosted Phase 6 work (installer, offline license, air-gapped bundles, NeDB backup/update helpers) is **superseded**. Its useful behaviors carry forward (caps → plan limits, license-expiry restriction → tenant suspension, export, diagnostics, and branding → per tenant) and the rest is removed in 6.6 |
+| 7 | Payment processing and automated billing (final phase) | Deferred. Now also covers platform subscription billing of tenants. Provider selection, credentials, and PCI/compliance readiness are not yet defined |
 
 ## Done
 
@@ -38,18 +55,33 @@ Last updated: 2026-11-11 (off-host backup automation and signed air-gapped image
 - Phase 3 (initial rollout): class waitlist registration, automatic waitlist promotion on cancellations, and UI affordances for full-class enrollment.
 - Phase 4 (initial rollout): facility asset registry, maintenance ticket triage, and operations dashboard summary for asset health and outage tracking.
 - Phase 5 (initial rollout): cross-gym partner network, loyalty passport data, and local merchant-perk marketplace surfaced in the studio detail experience.
-- Phase 6 (initial rollout): single-host Docker Compose API/UI images with a prompted first-run installer and initial-admin bootstrap; Ed25519 offline-signed license generation/import and local signature verification; expired/unlicensed admin write restrictions with explicit access/check-in/facility/renewal exceptions; API feature checks for class booking, branding changes, and network-data edits; serialized member-cap reservations for new enrollment, seed-reset cap validation, and a studio-cap check before studio insertion; admin license status banner; hash-verified NeDB backup/restore and semantic-version image rebuild/rollback helpers; admin data export and sanitized runtime diagnostics; automated host-scheduled off-host backup helper with checksum revalidation and retention; signed Ed25519 offline image bundle export/import and no-build air-gapped installation mode; and a deployment runbook documenting limits and setup.
+- Former Phase 6, self-hosted productization (**superseded 2026-12-14**, kept here as a historical record; removal is scheduled for milestone 6.6): single-host Docker Compose API/UI images with a prompted first-run installer and initial-admin bootstrap; Ed25519 offline-signed license generation/import and local signature verification; expired/unlicensed admin write restrictions with explicit access/check-in/facility/renewal exceptions; API feature checks for class booking, branding changes, and network-data edits; serialized member-cap reservations for new enrollment, seed-reset cap validation, and a studio-cap check before studio insertion; admin license status banner; hash-verified NeDB backup/restore and semantic-version image rebuild/rollback helpers; admin data export and sanitized runtime diagnostics; automated host-scheduled off-host backup helper with checksum revalidation and retention; signed Ed25519 offline image bundle export/import and no-build air-gapped installation mode; and a deployment runbook documenting limits and setup.
 - Branding: public `GET /api/branding`, admin-only validated `PUT /api/branding`, Branding panel on the admin dashboard, UI-wide name/logo/color/currency formatting, currency-aware contract text, neutral sample branding defaults in API/UI/seed data, and saved dark/light theme plus font-family selection.
 - Orientation scheduling: members can submit one preferred date/time request at a time, view request history, and cancel pending requests; admin/staff can review, confirm, or decline requests. This is manual confirmation only—no calendar booking or outbound messaging is connected.
 
 ## Known gaps and next steps
 
-1. Phase 6 feature enforcement covers only current class-booking, branding, and network-data write surfaces; there is no UI-wide feature gate, no current API surface for `advanced-admin`/`support-portal`, and safety/maintenance workflows remain intentionally available. Member enrollment and seed-reset caps are enforced; studio caps are only checked when inserting the single studio record supported by the current data model. Mail/SMS delivery is not integrated; custom domains require customer-managed DNS and reverse-proxy configuration.
-2. Phase 6 still lacks Helm, Terraform, tested multi-tier production sizing, release registry/provenance attestations, an approved LTS policy, sanitized log bundling, and formal support SLAs. Signed air-gapped bundles are implemented but untested on an offline host. The update helper still rebuilds a checked-out source tree rather than applying a signed release bundle.
-3. Phase 6 exit criteria remain open: Docker build/Compose clean-room validation, independent customer installation within two business days, independent rollback drill, sales-trial sign-off, and production sizing/DR exercises. Docker is unavailable in the current implementation environment; the Compose images and air-gapped workflow could not be exercised here.
-4. Phase 7 payment work: processor selection and tokenization, recurring charges, proration, smart payment dunning/retries, payment reconciliation, wallet-pass synchronization, and payment/settlement-dependent retail, network, family, and corporate workflows.
-5. Wallet pass issuance remains unimplemented; the current access pass is a 30-second, single-use in-app QR. Apple/Google wallet implementation needs platform signing credentials and decisions about rotating barcodes, revocation, and offline access. Freeze-end reminders are displayed in-app; outbound email/SMS and the day-1/day-7/day-30 welcome journey need a selected delivery provider, credentials, and consent policy. Orientation requests are collected and manually confirmed in-app, but automated calendar booking and trainer-intro scheduling are not implemented. Government-ID/selfie verification and legal review of the waiver remain open; KYC and waiver approval require external provider/legal decisions.
-6. Currency changes formatting only and does not convert prices. Generic fallback branding affects new/default installations and seed resets; it does not overwrite branding or studio records already persisted in a customer database.
+1. **Phase 6 (SaaS) work, in order:**
+   - **6.0** Test harness and CI. There is no test runner or CI today.
+   - **6.1** Repository ports. NeDB is imported directly by routes, `membership.ts`, `license.ts`, and `branding.ts`.
+   - **6.2** PostgreSQL adapter and contract suite.
+   - **6.3** Multi-tenancy and isolation suite. Today there is one studio record, a global `config`, and global users.
+   - **6.4** Platform console, onboarding, plans and seats, suspension.
+   - **6.5** Demo tenant factory.
+   - **6.6** SaaS operations, and removal of license, installer, and air-gapped code.
+2. **Open platform-owner decisions** (Pillar 8 §9): seat counts per plan, hosting provider and region, demo windows, legal prerequisites (DPA, terms, privacy policy) before the first paying tenant holds real member data.
+3. **No CI and no tests yet.** The roadmap's Phase 0 CI criterion is now milestone 6.0.
+4. **Superseded and no longer pursued:** Helm/Terraform for customers, customer clean-room install, customer rollback drill, air-gapped validation, license LTS policy. The Docker Compose images remain unverified because Docker was unavailable.
+5. **Phase 3–5 depth** is in the roadmap §8.1 backlog, after Phase 6, built tenant-aware.
+6. Phase 7 payment work: processor selection and tokenization, recurring charges, proration, smart payment dunning/retries, payment reconciliation, wallet-pass synchronization, and payment/settlement-dependent retail, network, family, and corporate workflows.
+7. Wallet pass issuance remains unimplemented; the current access pass is a 30-second, single-use in-app QR. Apple/Google wallet implementation needs platform signing credentials and decisions about rotating barcodes, revocation, and offline access. Freeze-end reminders are displayed in-app; outbound email/SMS and the day-1/day-7/day-30 welcome journey need a selected delivery provider, credentials, and consent policy. Orientation requests are collected and manually confirmed in-app, but automated calendar booking and trainer-intro scheduling are not implemented. Government-ID/selfie verification and legal review of the waiver remain open; KYC and waiver approval require external provider/legal decisions.
+8. Currency changes formatting only and does not convert prices. Generic fallback branding affects new/default installations and seed resets; it does not overwrite branding or studio records already persisted in a database. Branding becomes per tenant in 6.3.
+
+## Scope note (2026-12-14)
+
+- **Documentation-only session.** No code changed. The user decided to turn the product into a multi-tenant SaaS (tenant = studio business with one or more locations; shared PostgreSQL behind loosely coupled repository ports; seats per tenant; unlimited expiring sales demo tenants; strict per-tenant data isolation), replacing the self-hosted model.
+- Updated: Pillar 8 PRD (rewritten and renamed to `08_saas_platform_multitenancy.md`), roadmap (Phase 6 re-scoped into milestones 6.0–6.6, Phase 7 adds platform billing, §8.1 backlog), master PRD README (commercial model, personas, NFR 6.3, domain model), Pillar 5 tenancy note, solution architecture (tenancy, repository ports, RLS, collection mapping), `CLAUDE.md`, `.github/copilot-instructions.md`, root/api/database READMEs, and a superseded notice on the self-hosted runbook.
+- Baseline at the end of this session: `npm run build` passed and UI lint had 0 errors (5 known warnings).
 
 ## Scope note (2026-11-11)
 
@@ -58,7 +90,7 @@ Last updated: 2026-11-11 (off-host backup automation and signed air-gapped image
 ## Housekeeping
 
 - Login throttling is in-memory and IP-based.
-- `/api/seed/reset` re-seeds demo data and clears member accounts, bookings, enrollments, access passes, and orientation requests. Branding is kept.
+- `/api/seed/reset` re-seeds demo data and clears member accounts, bookings, enrollments, access passes, and orientation requests. Branding is kept. It is replaced by demo-tenant reset in milestone 6.5.
 
 ## Verification (2026-10-13)
 

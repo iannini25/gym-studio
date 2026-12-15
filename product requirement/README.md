@@ -1,10 +1,10 @@
 # Gym Studio Enterprise Platform: Master Product Requirements Document (PRD)
 
-**Document Version:** 1.0.0  
+**Document Version:** 2.0.0 (2026-12-14: commercial model changed to multi-tenant SaaS)  
 **Author:** Senior Product Owner / Director of Fitness Product  
 **Status:** Approved for Implementation  
-**Target Release:** Multi-Phase Iterative Delivery (Phases 0 – 6)  
-**Target Audience:** Engineering Leads, Product Managers, UI/UX Designers, Studio Operations Stakeholders, Franchise Partners, Sales Engineers & Customer Implementation Teams
+**Target Release:** Multi-Phase Iterative Delivery (Phases 0 – 7)  
+**Target Audience:** Engineering Leads, Product Managers, UI/UX Designers, Studio Operations Stakeholders, Franchise Partners, Sales Engineers & Platform Operations
 
 ---
 
@@ -14,7 +14,9 @@
 To build a modern, omnichannel, modular Gym & Fitness Studio Management Platform that unifies end-to-end studio operations: from front-of-house member acquisition and digital smart passes to back-of-house IoT facility maintenance, multi-location gym collaboration clearinghouses, and gamified member loyalty ecosystems.
 
 ### 1.1.1 Commercialization Model
-This is **not** operated by the vendor as a hosted multi-tenant SaaS. It is built, licensed, and **sold as a product**: once a sales deal closes, the vendor hands the buyer a versioned, containerized release plus a signed license file, and the buyer's own IT team (or the vendor's professional-services team, as a paid service) deploys and operates the stack on **the buyer's own infrastructure** (their cloud account, data center, or hosting provider of choice). This has load-bearing implications across every pillar — the platform must be infrastructure-agnostic, self-installable, offline-license-enforced, white-labelable, and independently updatable without the vendor holding production access to customer data. These requirements are captured in full in **Pillar 8** (§4).
+The vendor operates the platform as a **hosted, multi-tenant SaaS**. Each studio business that buys the product becomes a **tenant** (a customer) on one shared platform, and all tenants' data lives in one shared PostgreSQL database. A tenant can have one or more locations and receives a number of **seats**, which are staff accounts its own people use to run the studio themselves. A tenant can see and change **only its own data**. The vendor's sales team can create as many expiring **demo tenants** as it needs to show the product to prospects.
+
+This has load-bearing implications across every pillar: every record is tenant-scoped, every feature must be built on tenant-aware repositories, and tenant isolation is enforced both in the application and in the database. These requirements are captured in full in **Pillar 8** (§4). The earlier model, in which each buyer installed the product on its own infrastructure under an offline license file, was retired on 2026-12-14.
 
 ### 1.2 Core Problem Statement
 Traditional gym management platforms (e.g., legacy systems like Mindbody, ABC Fitness, ClubReady) suffer from significant operational fragmentation:
@@ -25,7 +27,7 @@ Traditional gym management platforms (e.g., legacy systems like Mindbody, ABC Fi
 5. **Shallow Member Retention:** Member perks are either non-existent or disconnected from local merchant ecosystems, resulting in standard industry annual churn rates exceeding 40%.
 
 ### 1.3 Solution Architecture Matrix
-This platform solves these challenges through six integrated operational pillars, wrapped by a seventh commercialization pillar that makes the whole stack sellable and independently deployable:
+This platform solves these challenges through six integrated operational pillars, wrapped by a platform pillar that hosts every studio business as an isolated tenant on one SaaS platform:
 
 ```mermaid
 flowchart TD
@@ -37,8 +39,8 @@ flowchart TD
         COL["5. Across-Gym Collaboration & Clearinghouse"]
         PRK["6. Member Benefits, Loyalty & Merchant Perks"]
     end
-    subgraph Commercial Wrapper ["Pillar 8: Productization, Licensing & Customer-Deployed Operability"]
-        PKG["Packaging / Installer / License Enforcement / White-Label / Updates"]
+    subgraph Commercial Wrapper ["Pillar 8: SaaS Platform & Multi-Tenancy"]
+        PKG["Tenant Isolation / Onboarding / Plans & Seats / Demo Tenants / Tenant Branding / SaaS Ops"]
     end
 
     MNT <--> MEM
@@ -47,12 +49,12 @@ flowchart TD
     MEM <--> COL
     MEM <--> PRK
     OFF <--> PRK
-    PKG -.wraps & enables deployment of.-> MNT
-    PKG -.wraps & enables deployment of.-> OFF
-    PKG -.wraps & enables deployment of.-> ENR
-    PKG -.wraps & enables deployment of.-> MEM
-    PKG -.wraps & enables deployment of.-> COL
-    PKG -.wraps & enables deployment of.-> PRK
+    PKG -.hosts per tenant.-> MNT
+    PKG -.hosts per tenant.-> OFF
+    PKG -.hosts per tenant.-> ENR
+    PKG -.hosts per tenant.-> MEM
+    PKG -.hosts per tenant.-> COL
+    PKG -.hosts per tenant.-> PRK
 ```
 
 ---
@@ -67,8 +69,9 @@ flowchart TD
 | **Front-Desk Admin Hours** | 25 hrs/week per location | **≤ 6 hrs/week** | Automated check-in, billing & waiver logs |
 | **Multi-Location Roaming Adoption** | < 5% cross-studio visits | **≥ 22% network usage** | Cross-gym clearinghouse ledger |
 | **Perk & Benefit Engagement** | < 10% perk redemption | **≥ 45% monthly active engagement** | Merchant QR scans and loyalty points spent |
-| **Time-to-First-Production-Deploy** | N/A (new capability) | **≤ 2 business days** from signed contract | Installer completion telemetry (Pillar 8) |
-| **Self-Service Update Adoption** | N/A (new capability) | **≥ 80%** of deployments on current/prior minor version within 30 days | Version check-in on opt-in telemetry (Pillar 8) |
+| **Time to Onboard a Studio (tenant)** | N/A (new capability) | **≤ 30 minutes** from platform-admin create to first tenant-admin sign-in | Platform audit log (Pillar 8) |
+| **Demo Tenant Creation Time** | N/A (new capability) | **≤ 2 minutes** p95 | Platform audit log (Pillar 8) |
+| **Cross-Tenant Isolation Incidents** | N/A | **0** (any incident is Sev-1) | Isolation test suite + security incident log (Pillar 8) |
 
 ---
 
@@ -90,10 +93,11 @@ mindmap
       Partner Gym Franchise Operator
       Local Merchant / Wellness Brand
       Third-Party Aggregator Wellhub/ClassPass
-    Commercial & Delivery
+    Commercial & Platform
       Prospective Buyer / Franchisor Decision-Maker
-      Customer IT Administrator / Implementation Partner
+      Studio Owner / Tenant Admin
       Vendor Sales Engineer / Customer Success Manager
+      Platform Operator
 ```
 
 ### Persona 1: Marcus – The General Manager & Franchisee
@@ -116,15 +120,20 @@ mindmap
 - **Pain Points:** Paying double drop-in fees or filling out redundant paper liability waivers at each gym branch.
 - **Goals:** Universal Gym Passport with automated access verification and zero front-desk friction.
 
-### Persona 5: Priya – The Customer IT Administrator / Implementation Partner
-- **Role:** Owns the technical deployment of the platform after a sales deal closes — provisions infrastructure, runs the installer, configures branding, applies license files, and manages ongoing updates.
-- **Pain Points:** Historically forced to depend on vendor engineering access for installation and upgrades; worried about data residency, vendor lock-in, and whether the product can run in her organization's existing cloud account without bespoke rework.
-- **Goals:** A documented, scripted, self-service deployment and update path; full data export portability; confidence that core member/turnstile operations never depend on vendor-hosted infrastructure being reachable.
+### Persona 5: Priya – The Studio Owner / Tenant Admin
+- **Role:** The first admin of a studio business (tenant) after it signs up. She accepts the onboarding invite, sets up branding, membership plans, prices and waiver, adds locations, and gives her team access by assigning the tenant's seats.
+- **Pain Points:** Doesn't want to depend on the vendor for day-to-day changes; worries that other studios on the same platform could see her members or business data; needs to know how many seats she has left.
+- **Goals:** Run the studio on the platform independently; certainty that her data is visible only to her own people; a full export of her data whenever she wants it.
 
 ### Persona 6: David – The Vendor Sales Engineer / Customer Success Manager
-- **Role:** Runs product demos, manages trial sandboxes, negotiates license tiers, and supports renewal conversations after a deployment goes live.
-- **Pain Points:** Needs a disposable, realistic trial environment that doesn't require a full infrastructure conversation before a prospect can evaluate the product; needs visibility into license expirations and (opt-in) usage signals to drive renewal conversations without direct access to customer infrastructure.
-- **Goals:** A one-click sales demo sandbox, clear SKU/feature-tier packaging, and a license-management workflow that doesn't require him to log into customer production systems.
+- **Role:** Runs product demos, creates a demo studio for each prospect, and supports plan and seat upgrade conversations with existing tenants.
+- **Pain Points:** Needs a realistic, disposable demo studio in minutes, without asking engineering, and must be able to reset it between meetings.
+- **Goals:** Create as many demo studios as needed from ready-made templates, with sign-in credentials for admin, staff, and member views; automatic expiry so old demos don't pile up; visibility into a tenant's seat usage to drive upgrades, without access to its member data.
+
+### Persona 7: Omar – The Platform Operator
+- **Role:** Vendor employee who runs the SaaS platform: onboards new paying studios, assigns plans and seats, suspends or offboards tenants, and oversees platform health, backups, and releases.
+- **Pain Points:** Every new customer must be set up quickly and identically; any cross-tenant data exposure would be a business-ending incident.
+- **Goals:** A platform console to onboard a studio in under 30 minutes; plan and seat management; an audit trail of every platform action; per-tenant export and deletion for offboarding.
 
 ---
 
@@ -140,8 +149,8 @@ This Product Requirements Document (PRD) suite is modularized into specialized d
 | **Pillar 4** | [`04_membership_maintenance.md`](file:///c:/Source/antigravitytest/product%20requirement/04_membership_maintenance.md) | Subscription tiers, freeze/pause rules, upgrades/downgrades, cancellations, dunning engine & family/corporate accounts. |
 | **Pillar 5** | [`05_across_gym_collaboration.md`](file:///c:/Source/antigravitytest/product%20requirement/05_across_gym_collaboration.md) | Multi-location roaming, inter-studio clearinghouse & financial settlement, partner gym networks & aggregator APIs. |
 | **Pillar 6** | [`06_members_benefits_and_perks.md`](file:///c:/Source/antigravitytest/product%20requirement/06_members_benefits_and_perks.md) | Gamification streaks, tiered loyalty perks, local merchant partner marketplace, referral engine & wellness insurance credits. |
-| **Roadmap** | [`07_iterative_implementation_roadmap.md`](file:///c:/Source/antigravitytest/product%20requirement/07_iterative_implementation_roadmap.md) | Phase-by-phase delivery plan (Phase 0 through Phase 6), milestone gates, sprint schedules, resource allocation, risk mitigation & the consolidated **Product Build Plan**. |
-| **Pillar 8** | [`08_productization_licensing_deployment.md`](file:///c:/Source/antigravitytest/product%20requirement/08_productization_licensing_deployment.md) | Infra-agnostic packaging & installers, offline license/entitlement enforcement, white-labeling, self-service updates, backup/data portability, sales demo sandbox & support SLAs — the requirements that make this an independently sellable, customer-deployed product rather than a vendor-hosted service. |
+| **Roadmap** | [`07_iterative_implementation_roadmap.md`](file:///c:/Source/antigravitytest/product%20requirement/07_iterative_implementation_roadmap.md) | Phase-by-phase delivery plan (Phase 0 through Phase 7), milestone gates, sprint schedules, resource allocation, risk mitigation & the consolidated **Product Build Plan**. |
+| **Pillar 8** | [`08_saas_platform_multitenancy.md`](./08_saas_platform_multitenancy.md) | Multi-tenant SaaS platform: tenant data isolation, platform console and roles, tenant onboarding and lifecycle, plans and seats, sales demo tenant factory, tenant branding and addressing, and SaaS operations (backup, per-tenant export and deletion, observability). |
 | **Solution Architecture** | [`../docs/solution-architecture.md`](../docs/solution-architecture.md) | Proposed implementation architecture, clean-architecture boundaries, technology stack, engineering standards, data/security model, logging, auditing, transaction integrity, and deployment guidance. |
 
 ---
@@ -150,6 +159,11 @@ This Product Requirements Document (PRD) suite is modularized into specialized d
 
 ```mermaid
 erDiagram
+    PLATFORM ||--o{ TENANT : hosts
+    TENANT }|--|| PLAN : subscribes_to
+    TENANT ||--o{ TENANT_USER : has_seats_for
+    TENANT ||--o{ STUDIO : "operates (locations)"
+    TENANT ||--o{ MEMBER : owns
     STUDIO ||--o{ ASSET : owns
     STUDIO ||--o{ OFFERING : provides
     STUDIO ||--o{ ROOM_ZONE : contains
@@ -165,9 +179,9 @@ erDiagram
     MEMBER ||--o{ INCIDENT_TICKET : reports
     ASSET ||--o{ MAINTENANCE_TASK : requires
     STUDIO ||--o{ SETTLEMENT_TRANSACTION : participates_in
-    DEPLOYMENT_INSTANCE ||--|| LICENSE_ENTITLEMENT : enforces
-    DEPLOYMENT_INSTANCE ||--o{ STUDIO : hosts
 ```
+
+> In the data model, a **tenant** is the customer (studio business) and the isolation boundary; a **studio** in the diagram above is one of the tenant's **locations**. Every entity in the diagram belongs to exactly one tenant.
 
 ---
 
@@ -184,7 +198,10 @@ erDiagram
 3. **Core API Latency:** 95th percentile API response time must remain **< 150ms** under peak morning (06:00 - 08:30) and evening (17:00 - 20:00) traffic spikes.
 4. **Availability SLA:** 99.95% system uptime for member-facing mobile applications and back-office management portals.
 
-### 6.3 Deployability & Vendor Independence (Pillar 8)
-1. **No Vendor-Hosted Hard Dependency:** Core safety/access-critical functions (turnstile entry, member check-in, billing) must never depend on reachability of any vendor-operated infrastructure — license enforcement is offline-file-based, not a live phone-home check.
-2. **Infrastructure Agnosticism:** The platform must run unmodified across AWS, Azure, GCP, on-prem data centers, and air-gapped environments using the same container images, differing only in environment configuration.
-3. **Customer Data Sovereignty:** The vendor never holds a standing copy of customer production data; backups are written to customer-designated storage only.
+### 6.3 Multi-Tenancy & SaaS Operability (Pillar 8)
+1. **Tenant Isolation:** A tenant can never read or change another tenant's data. This is enforced by tenant-aware repositories in the application and by PostgreSQL row-level security, and is verified by a cross-tenant isolation test suite that gates every release.
+2. **Loosely Coupled Persistence:** Business logic depends only on repository interfaces. Database-specific code lives only in adapters, and replacing the database technology means writing a new adapter that passes the shared repository contract tests, not changing business logic.
+3. **Graceful Commercial Restriction:** Suspending a tenant restricts only its administrative actions. Member access, check-in, and safety-critical facility workflows keep working until the tenant is offboarded.
+4. **Portable Hosting:** Services ship as containers and avoid hard dependencies on a single cloud provider's proprietary services. A managed PostgreSQL service is acceptable.
+5. **Data Portability & Deletion:** Each tenant can export its full data in a documented, versioned format, and the platform can completely delete one tenant's data on offboarding.
+6. **Edge Access Resilience:** The turnstile/edge path still meets the 72-hour offline requirement (§6.2). Edge controllers cache signed entitlements for their own tenant and location only.

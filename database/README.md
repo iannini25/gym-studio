@@ -1,6 +1,6 @@
 # Gym Studio Document Database
 
-> This folder describes the current demo scaffold, which uses NeDB. The production architecture targets self-hosted PostgreSQL Community Edition (open-source and no license fee); operating infrastructure, backups, and support may still incur costs. See [the solution architecture](../docs/solution-architecture.md). No database migration is included in this documentation change.
+> This folder describes the current single-studio scaffold, which uses NeDB. The target is one shared, multi-tenant PostgreSQL database behind repository ports (Phase 6 milestones 6.1–6.3), with migrations owned by the PostgreSQL adapter. `seeds/` will become demo-tenant templates in milestone 6.5. See [the solution architecture](../docs/solution-architecture.md) §5.1, §7.4, §7.5.
 
 This folder stores the database data, initial seeds, and configurations for the open-source document database engine.
 

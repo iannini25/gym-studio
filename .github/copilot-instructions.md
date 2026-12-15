@@ -15,7 +15,8 @@ Before editing code, read these in order:
    - `product requirement/02_gym_studio_offerings.md` for studio offerings and scheduling
    - `product requirement/03_members_enrollment.md` for member onboarding
    - `product requirement/04_membership_maintenance.md` for lifecycle work
-4. `docs/solution-architecture.md` — target-state architectural intent only; not the current runtime architecture.
+   - `product requirement/08_saas_platform_multitenancy.md` for the active Phase 6 (multi-tenant SaaS) work
+4. `docs/solution-architecture.md`: the target architecture. During Phase 6 it is also the **active migration target**, especially §5.1 (repository ports), §7.4 (tenancy and RLS), §7.5 (collection mapping), and §21 (migration path).
 
 Do not infer scope from memory or from unrelated docs alone. The roadmap is the canonical ordering mechanism.
 
@@ -24,16 +25,19 @@ Do not infer scope from memory or from unrelated docs alone. The roadmap is the 
 - The app is a TypeScript full-stack demo with two separately run services:
   - `api/` is an Express REST API.
   - `ui/` is a React + TypeScript SPA.
-- The database in the current codebase is NeDB, not PostgreSQL. `api/src/db.ts` is the source of truth for persistent collections and seed initialization.
-- `database/data/` stores runtime `.db` files. `database/seeds/` contains seed JSON used to initialize a clean demo state; never treat `.db` files as source-of-truth seed data.
-- `docs/solution-architecture.md` describes a future production-state modular monolith with PostgreSQL and a richer operational architecture. Treat that as strategic design guidance, not as evidence that the repo already includes those services.
+- **Commercial direction (2026-12-14):** The product is a vendor-operated **multi-tenant SaaS**. Each studio business is a tenant with one or more locations and sees only its own data. All tenants share one PostgreSQL database behind loosely coupled repository ports. Tenants get staff seats, and sales can create unlimited expiring demo tenants. The self-hosted model (offline license files, installer, air-gapped bundles) is retired.
+- The database in the current codebase is still NeDB, single studio, accessed directly from routes and services. `api/src/db.ts` is the source of truth for persistent collections and seed initialization until milestone 6.1 moves this behind a NeDB adapter.
+- `database/data/` stores runtime `.db` files. `database/seeds/` contains seed JSON used to initialize a clean demo state, and becomes demo-tenant templates in milestone 6.5. Never treat `.db` files as source-of-truth seed data.
+- `docs/solution-architecture.md` describes the target multi-tenant PostgreSQL design. Phase 6 milestones migrate toward it step by step. Don't assume a step exists until `PROGRESS.md` says it is done.
 
 ## Current implementation constraints
 
 - Payment processing remains explicitly deferred to Phase 7. Do not implement payment collection, card tokenization, recurring billing, settlement, or revenue reconciliation unless the task explicitly targets the final Phase 7 work.
 - Keep the current no-payment architecture intact. Any feature work should preserve the existing membership lifecycle semantics and offline/manual payment confirmation patterns.
 - Phase ordering matters more than feature richness. If there is a next phase, implement only that phase’s slice instead of broadening scope prematurely.
-- The project uses build validation as the practical safety check because there is no configured test suite.
+- The project uses build validation as the practical safety check because there is no configured test suite yet. Milestone 6.0 adds a test runner and CI; once it exists, tests are part of every validation.
+- **Tenant isolation is non-negotiable** (from milestone 6.3): the tenant comes from the server session or URL slug, never the request body. Tenant-owned repository methods take a `TenantContext`. Every tenant-scoped endpoint has a cross-tenant isolation test. Platform users never read tenant member data. Demo reset and seed operations only touch demo tenants.
+- **Persistence decoupling** (from milestone 6.1): business logic, routes, and jobs use repository ports only. Database driver, NeDB, or SQL code lives only in `infrastructure/persistence/<adapter>/`.
 
 ## Project structure
 
@@ -71,7 +75,8 @@ Do not infer scope from memory or from unrelated docs alone. The roadmap is the 
 ## Phase and scope guardrails
 
 - Do not drift to Phase 7 payment or settlement work unless the task is explicitly about payment processing.
-- Do not implement future-state PostgreSQL architecture or cross-service patterns in the current app unless the document explicitly calls for a migration task.
+- The PostgreSQL and multi-tenancy migration **is** the active Phase 6 task. Implement it one milestone at a time (6.0 → 6.6) as listed in the roadmap. Don't jump ahead (for example adding RLS before the repository ports exist) or add microservices or cross-service patterns.
+- Do not extend the retired self-hosted tooling (license files, installer, air-gapped bundles, NeDB backup/update scripts) except to remove it in milestone 6.6.
 - Do not add “nice-to-have” features that are not part of the current roadmap phase unless they are required for correctness in the current feature slice.
 - Use the product requirement documents as the source of truth for business behavior. Use the architecture doc to understand the intended future direction, not the current runtime shape.
 
@@ -82,6 +87,7 @@ Do not infer scope from memory or from unrelated docs alone. The roadmap is the 
 - Facility/operations phase: `product requirement/01_gym_studio_maintenance.md`
 - Offerings/scheduling phase: `product requirement/02_gym_studio_offerings.md`
 - Membership lifecycle: `product requirement/04_membership_maintenance.md`
+- SaaS platform and multi-tenancy (active Phase 6): `product requirement/08_saas_platform_multitenancy.md`
 - Architecture target state: `docs/solution-architecture.md`
 
 ## Build and validation commands
@@ -102,4 +108,4 @@ There is no configured test runner or checked-in test suite at present. TypeScri
 
 ## Final rule for contributions
 
-If an implementation choice is unclear, prefer the interpretation that preserves roadmap sequencing, current system constraints, and the existing NeDB architecture over a more ambitious future-state design.
+If an implementation choice is unclear, prefer the interpretation that preserves roadmap sequencing, tenant isolation, and loose coupling to the database, and that delivers the current Phase 6 milestone in its smallest verifiable form, over a more ambitious design.
