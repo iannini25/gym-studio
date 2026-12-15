@@ -1,0 +1,109 @@
+// Starts the real API as a child process against a throwaway data directory.
+//
+// The suite is deliberately black-box (HTTP only, no imports from src/): it is the
+// parity baseline for milestones 6.1–6.3, so it must keep passing while the
+// persistence layer behind the routes is replaced.
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const API_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const STARTUP_TIMEOUT_MS = 45_000;
+
+export const ADMIN = {
+  email: 'admin@suite.test',
+  password: 'suite-admin-password-1'
+};
+
+// Settings the API reads. They are stripped from the inherited environment so a
+// developer's shell or api/.env can never leak into a test run.
+const API_ENV_KEYS = [
+  'PORT',
+  'DATA_DIR',
+  'ADMIN_EMAIL',
+  'ADMIN_PASSWORD',
+  'UI_ORIGINS',
+  'STUDIO_ID',
+  'NODE_ENV',
+  'LICENSE_PUBLIC_KEY',
+  'APP_VERSION',
+  'MONGODB_URI'
+];
+
+export interface TestServer {
+  baseUrl: string;
+  dataDir: string;
+  output(): string;
+  stop(): Promise<void>;
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.unref();
+    probe.on('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+export async function startServer(extraEnv: Record<string, string> = {}): Promise<TestServer> {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'gym-api-test-'));
+  const port = await freePort();
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of API_ENV_KEYS) delete env[key];
+  Object.assign(env, {
+    NODE_ENV: 'test',
+    PORT: String(port),
+    DATA_DIR: dataDir,
+    ADMIN_EMAIL: ADMIN.email,
+    ADMIN_PASSWORD: ADMIN.password,
+    // Point dotenv at a file that does not exist so api/.env is never loaded.
+    DOTENV_CONFIG_PATH: path.join(dataDir, 'no-such.env')
+  }, extraEnv);
+
+  // `node --import tsx` keeps the API in a single process, so stop() can kill it reliably on every OS.
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
+    cwd: API_ROOT,
+    env,
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => { output += chunk; });
+  child.stderr.on('data', (chunk) => { output += chunk; });
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  let hasExited = false;
+  void exited.then(() => { hasExited = true; });
+
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const stop = async (): Promise<void> => {
+    if (!hasExited) {
+      child.kill();
+      await exited;
+    }
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  };
+
+  const deadline = Date.now() + STARTUP_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (hasExited) {
+      await stop();
+      throw new Error(`API exited during startup:\n${output}`);
+    }
+    try {
+      const response = await fetch(`${baseUrl}/api/health`);
+      if (response.ok) return { baseUrl, dataDir, output: () => output, stop };
+    } catch {
+      // Not listening yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  await stop();
+  throw new Error(`API did not become healthy within ${STARTUP_TIMEOUT_MS} ms:\n${output}`);
+}

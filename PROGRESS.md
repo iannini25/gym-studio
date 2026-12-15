@@ -4,13 +4,16 @@ Update this file at the end of every working session. A new session should read 
 
 Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./product%20requirement/07_iterative_implementation_roadmap.md)
 
-Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. There is no test runner; use isolated API smoke tests (temp `DATA_DIR`, `PORT=5150`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`).
+Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm test` (Vitest API integration suite in `api/test/`) and `npm run typecheck:test --prefix api`. CI: `.github/workflows/ci.yml`.
 
-Last updated: 2026-12-14 (documentation-only session: commercial model changed to multi-tenant SaaS; Phase 6 re-scoped; no code changed)
+Last updated: 2026-12-14 (milestone 6.0: API integration suite and CI workflow added; passes locally; CI not yet run on GitHub)
 
 ## Next session: start here
 
-Implement **Phase 6 milestone 6.0 (test harness & CI)**, then 6.1 (repository ports). The milestone table is in [roadmap §8](./product%20requirement/07_iterative_implementation_roadmap.md). The target design is in [Pillar 8 v2.0.0](./product%20requirement/08_saas_platform_multitenancy.md) and [solution architecture §5.1, §7.4, §7.5, §21](./docs/solution-architecture.md). Do not start multi-tenancy (6.3) or PostgreSQL (6.2) before 6.0 and 6.1 are green. Milestone 6.2 needs a PostgreSQL instance: Docker, or a `DATABASE_URL`. Docker was not installed on the development machine as of 2026-12-14.
+1. **Finish milestone 6.0:** push the branch and confirm the `CI` workflow passes on GitHub. That is 6.0's done-when ("the suite passes on the current NeDB code in CI"). It has only been run locally so far.
+2. Then start **6.1 (repository ports)**. The 6.0 suite is the parity baseline: it must pass *unchanged* after 6.1. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
+
+The milestone table is in [roadmap §8](./product%20requirement/07_iterative_implementation_roadmap.md). The target design is in [Pillar 8 v2.0.0](./product%20requirement/08_saas_platform_multitenancy.md) and [solution architecture §5.1, §7.4, §7.5, §21](./docs/solution-architecture.md). Do not start multi-tenancy (6.3) or PostgreSQL (6.2) before 6.0 and 6.1 are green. Milestone 6.2 needs a PostgreSQL instance: Docker, or a `DATABASE_URL`. As of 2026-12-14 the development machine has Docker Desktop 29.10 (WSL2 backend, Compose v5.8), Node 24.5, npm 11.10, Git 2.53, and GitHub CLI 2.106. A throwaway `postgres:17` container started and ran queries, including enabling RLS on a table. No project Compose file for PostgreSQL exists yet.
 
 ## Decisions made
 
@@ -45,7 +48,7 @@ Implement **Phase 6 milestone 6.0 (test harness & CI)**, then 6.1 (repository po
 | 3 | Studio offerings, scheduling and retail | **First slice only:** booking, waitlist, and capacity promotion on *seeded* classes. No API to create or edit classes or offerings, no schedule templates, instructors, zone locking, recovery booking, or PT credits. Depth is in the roadmap §8.1 backlog |
 | 4 | Facility maintenance and IoT | **First slice only:** read-only seeded asset list and a maintenance ticket workflow. No asset create/edit, preventive maintenance schedules, escalation, hygiene logs, or turnstile integration. Depth is in the roadmap §8.1 backlog |
 | 5 | Cross-gym network and perks | **First slice only:** static `partnerGyms`, `merchantPerks`, and `loyaltySummary` JSON on the studio record (admin-edited, display-only). No reciprocity rules, roaming checks, usage or points ledger, referrals, or redemption. Depth is in the roadmap §8.1 backlog |
-| 6 | **SaaS platform, multi-tenancy & demo tenants** (re-scoped 2026-12-14) | **Not started.** Milestones 6.0–6.6 are in the roadmap §8. The earlier self-hosted Phase 6 work (installer, offline license, air-gapped bundles, NeDB backup/update helpers) is **superseded**. Its useful behaviors carry forward (caps → plan limits, license-expiry restriction → tenant suspension, export, diagnostics, and branding → per tenant) and the rest is removed in 6.6 |
+| 6 | **SaaS platform, multi-tenancy & demo tenants** (re-scoped 2026-12-14) | **6.0 in progress:** API suite and CI workflow added and passing locally; awaiting the first green CI run. 6.1–6.6 not started. Milestones 6.0–6.6 are in the roadmap §8. The earlier self-hosted Phase 6 work (installer, offline license, air-gapped bundles, NeDB backup/update helpers) is **superseded**. Its useful behaviors carry forward (caps → plan limits, license-expiry restriction → tenant suspension, export, diagnostics, and branding → per tenant) and the rest is removed in 6.6 |
 | 7 | Payment processing and automated billing (final phase) | Deferred. Now also covers platform subscription billing of tenants. Provider selection, credentials, and PCI/compliance readiness are not yet defined |
 
 ## Done
@@ -62,7 +65,7 @@ Implement **Phase 6 milestone 6.0 (test harness & CI)**, then 6.1 (repository po
 ## Known gaps and next steps
 
 1. **Phase 6 (SaaS) work, in order:**
-   - **6.0** Test harness and CI. There is no test runner or CI today.
+   - **6.0** Test harness and CI. Built and passing locally (2026-12-14); needs its first green run in GitHub Actions.
    - **6.1** Repository ports. NeDB is imported directly by routes, `membership.ts`, `license.ts`, and `branding.ts`.
    - **6.2** PostgreSQL adapter and contract suite.
    - **6.3** Multi-tenancy and isolation suite. Today there is one studio record, a global `config`, and global users.
@@ -70,14 +73,33 @@ Implement **Phase 6 milestone 6.0 (test harness & CI)**, then 6.1 (repository po
    - **6.5** Demo tenant factory.
    - **6.6** SaaS operations, and removal of license, installer, and air-gapped code.
 2. **Open platform-owner decisions** (Pillar 8 §9): seat counts per plan, hosting provider and region, demo windows, legal prerequisites (DPA, terms, privacy policy) before the first paying tenant holds real member data.
-3. **No CI and no tests yet.** The roadmap's Phase 0 CI criterion is now milestone 6.0.
-4. **Superseded and no longer pursued:** Helm/Terraform for customers, customer clean-room install, customer rollback drill, air-gapped validation, license LTS policy. The Docker Compose images remain unverified because Docker was unavailable.
+3. **Test coverage gaps (6.0 covers only the roadmap's list):** no tests yet for orientations, branding, studio edits, member deletion, diagnostics, or the lifecycle reconciliation job (`processMembershipLifecycle`, which needs a controllable clock). No UI tests (Playwright is the architecture's choice, not added). Supertest is not used: the suite runs the API out of process, because `db.ts` binds `DATA_DIR` at import time and the baseline must not depend on internals.
+4. **Superseded and no longer pursued:** Helm/Terraform for customers, customer clean-room install, customer rollback drill, air-gapped validation, license LTS policy. The Docker Compose images remain unverified (Docker is now installed, but the retired images were not built).
 5. **Phase 3–5 depth** is in the roadmap §8.1 backlog, after Phase 6, built tenant-aware.
 6. Phase 7 payment work: processor selection and tokenization, recurring charges, proration, smart payment dunning/retries, payment reconciliation, wallet-pass synchronization, and payment/settlement-dependent retail, network, family, and corporate workflows.
 7. Wallet pass issuance remains unimplemented; the current access pass is a 30-second, single-use in-app QR. Apple/Google wallet implementation needs platform signing credentials and decisions about rotating barcodes, revocation, and offline access. Freeze-end reminders are displayed in-app; outbound email/SMS and the day-1/day-7/day-30 welcome journey need a selected delivery provider, credentials, and consent policy. Orientation requests are collected and manually confirmed in-app, but automated calendar booking and trainer-intro scheduling are not implemented. Government-ID/selfie verification and legal review of the waiver remain open; KYC and waiver approval require external provider/legal decisions.
 8. Currency changes formatting only and does not convert prices. Generic fallback branding affects new/default installations and seed resets; it does not overwrite branding or studio records already persisted in a database. Branding becomes per tenant in 6.3.
+9. **Known defects found by the 6.0 suite** (recorded as `it.fails` in `api/test/classes.test.ts`; not fixed, because 6.0 records current behavior):
+   - A member who leaves a class waitlist cannot rejoin it (409 "already on the waitlist"), and leaving twice returns 200 instead of 404. Cause: waitlist rows keep their unique `waitlistKey` after they are cancelled or promoted, and `POST`/`DELETE /api/classes/:id/waitlist` look the key up without checking `status`. A promoted member whose booking is later cancelled is affected the same way.
+10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
 
-## Scope note (2026-12-14)
+## Scope note (2026-12-14, milestone 6.0: test harness and CI)
+
+- Added Vitest 5 to `api/` and a black-box API integration suite in `api/test/` (7 files, 109 tests). Each file starts the real API (`node --import tsx src/server.ts`) on a free port against its own temp `DATA_DIR`, with API env vars stripped and `api/.env` disabled, and talks HTTP only. Helpers: `helpers/server.ts` (process lifecycle), `helpers/client.ts` (cookie + CSRF like the SPA), `helpers/fixtures.ts` (enroll, activate, staff, dev license).
+- Coverage, matching the roadmap's 6.0 list: auth and CSRF (`auth.test.ts`), enrollment and member cap, including a concurrent-enrollment cap race (`enrollment.test.ts`), lifecycle: pause, resume, upgrade, downgrade, cancel, retention offers (`lifecycle.test.ts`), booking, waitlist, promotion, and a last-spot race (`classes.test.ts`), facility tickets and member reports (`facility.test.ts`), the restricted-admin drill for an expired license and for an unlicensed production deployment (`restricted-admin.test.ts`), and the admin export (`export.test.ts`).
+- Added `.github/workflows/ci.yml`: on every push and pull request, Node 24 on Ubuntu runs `npm ci` (api, ui), `npm run build`, UI lint, `npm run typecheck:test --prefix api`, and `npm test --prefix api`.
+- Added `api/scripts/vitest.mjs`, which the npm test scripts use. On Windows, Vitest started from a working directory with a lowercase drive letter (`c:\…`) loads itself twice and fails every file with "Vitest failed to find the runner". Reproduced every time from `c:\`, never from `C:\`. The launcher starts Vitest from the canonical path.
+- No application code changed.
+
+## Verification (2026-12-14, milestone 6.0)
+
+- Local run of the full CI sequence on Windows 11, Node 24.5: `npm ci` in `api/` and `ui/`, `npm run build`, UI lint (exit 0, 5 known warnings), test type-check, and `npm test`: **7 files, 107 passed, 2 expected failures (the known waitlist defect), about 7 s.** Four further full runs with the Vitest cache cleared also passed.
+- The suite catches regressions: disabling the missing-CSRF-token check failed 2 tests; disabling the expired/unlicensed admin-write restriction failed 14. Both mutations were reverted (`src/` unchanged).
+- The real `database/data/` files were unchanged after the suite ran (timestamps compared). No temp data dirs or API processes were left behind.
+- `npm test` passes when started from both `c:\` and `C:\` working directories.
+- **Not verified:** the workflow has not run on GitHub (not pushed), and the suite has not been run on Linux.
+
+## Scope note (2026-12-14, SaaS re-scope)
 
 - **Documentation-only session.** No code changed. The user decided to turn the product into a multi-tenant SaaS (tenant = studio business with one or more locations; shared PostgreSQL behind loosely coupled repository ports; seats per tenant; unlimited expiring sales demo tenants; strict per-tenant data isolation), replacing the self-hosted model.
 - Updated: Pillar 8 PRD (rewritten and renamed to `08_saas_platform_multitenancy.md`), roadmap (Phase 6 re-scoped into milestones 6.0–6.6, Phase 7 adds platform billing, §8.1 backlog), master PRD README (commercial model, personas, NFR 6.3, domain model), Pillar 5 tenancy note, solution architecture (tenancy, repository ports, RLS, collection mapping), `CLAUDE.md`, `.github/copilot-instructions.md`, root/api/database READMEs, and a superseded notice on the self-hosted runbook.

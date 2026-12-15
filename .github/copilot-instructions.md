@@ -35,7 +35,7 @@ Do not infer scope from memory or from unrelated docs alone. The roadmap is the 
 - Payment processing remains explicitly deferred to Phase 7. Do not implement payment collection, card tokenization, recurring billing, settlement, or revenue reconciliation unless the task explicitly targets the final Phase 7 work.
 - Keep the current no-payment architecture intact. Any feature work should preserve the existing membership lifecycle semantics and offline/manual payment confirmation patterns.
 - Phase ordering matters more than feature richness. If there is a next phase, implement only that phase’s slice instead of broadening scope prematurely.
-- The project uses build validation as the practical safety check because there is no configured test suite yet. Milestone 6.0 adds a test runner and CI; once it exists, tests are part of every validation.
+- Validation is build + UI lint + test type-check + the API integration suite (`npm test`, Vitest, in `api/test/`). CI runs all four on every push and pull request. The API suite is black-box (it starts the real API against a temp data dir and uses HTTP only) and is the parity baseline for milestones 6.1–6.3: it must keep passing unchanged. See `CLAUDE.md` for how it works.
 - **Tenant isolation is non-negotiable** (from milestone 6.3): the tenant comes from the server session or URL slug, never the request body. Tenant-owned repository methods take a `TenantContext`. Every tenant-scoped endpoint has a cross-tenant isolation test. Platform users never read tenant member data. Demo reset and seed operations only touch demo tenants.
 - **Persistence decoupling** (from milestone 6.1): business logic, routes, and jobs use repository ports only. Database driver, NeDB, or SQL code lives only in `infrastructure/persistence/<adapter>/`.
 
@@ -103,8 +103,10 @@ Run from the repository root unless a command explicitly changes directory:
 | Run API in watch mode | `npm run dev:api` |
 | Run UI dev server | `npm run dev:ui` |
 | Start built API | `npm run start:api` |
+| API integration suite | `npm test` |
+| Type-check the tests | `npm run typecheck:test --prefix api` |
 
-There is no configured test runner or checked-in test suite at present. TypeScript compilation is the current validation gate.
+CI (`.github/workflows/ci.yml`) runs the build, UI lint, the test type-check, and the API suite on every push and pull request.
 
 ## Final rule for contributions
 

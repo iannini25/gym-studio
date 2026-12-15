@@ -27,15 +27,29 @@ Run these from the repo root. Each package has its own `node_modules`, so run `n
 
 | Purpose | Command |
 | --- | --- |
-| Build API + UI (main validation gate) | `npm run build` |
+| Build API + UI | `npm run build` |
 | Build one side | `npm run build:api` / `npm run build:ui` |
 | Lint UI (oxlint) | `npm run lint --prefix ui` |
+| API integration suite (Vitest) | `npm test` (or `npm test --prefix api`) |
+| One test file / watch mode | `npm test --prefix api -- test/auth.test.ts` / `npm run test:watch --prefix api` |
+| Type-check the tests | `npm run typecheck:test --prefix api` |
 | API dev (tsx watch, port 5000) | `npm run dev:api` |
 | UI dev (Vite, port 5173) | `npm run dev:ui` |
 | Run built API | `npm run start:api` |
 | License keygen / sign (retired model; removed in milestone 6.6) | `npm --prefix api run license:keygen` / `npm --prefix api run license:sign` |
 
-**There is no test runner or test suite yet.** Milestone 6.0 adds one, plus CI. Once it exists, document its commands here. Until then, validation means a TypeScript build, UI lint, and isolated API smoke tests. To run a smoke test, start the API against a throwaway data dir so the real `database/data/` is left alone: set `DATA_DIR=<temp dir>`, `PORT=5150`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` (12+ chars), then hit the endpoints with curl. Authenticated mutations need the session cookie plus the `X-CSRF-Token` header returned by `/api/auth/login` or `/api/auth/me`.
+**Validation = build + UI lint + test type-check + API suite.** CI (`.github/workflows/ci.yml`) runs all four on every push and pull request (Node 24, Ubuntu). There are no UI tests yet.
+
+The API suite (`api/test/`, milestone 6.0) is the **parity baseline for 6.1–6.3**: it must keep passing, unchanged, while persistence is replaced. How it works:
+- It is black-box. Each test file starts the real API as a child process (`node --import tsx src/server.ts`) on a free port against its own temp `DATA_DIR`, and talks HTTP only. Tests never import from `src/`, so the internals can change underneath them. The real `database/data/` is never touched.
+- `test/helpers/server.ts` strips API env vars from the inherited environment and sets `DOTENV_CONFIG_PATH` to a missing file, so `api/.env` never leaks in. It bootstraps the admin `admin@suite.test`.
+- `test/helpers/client.ts` keeps the session cookie and sends `X-CSRF-Token` on mutations, like the SPA. Pass `{ csrf: false }` or a string to test CSRF failures.
+- `test/helpers/fixtures.ts` builds data through the API: `enrollMember`, `activeMember` (enroll + offline-payment activation), `createStaff`, and `setLicense` (the dev-only unsigned license, used for the member cap and the restricted-admin drill).
+- Tests inside a file run in order and share one server; files run in parallel. Create the data you need rather than relying on seeded members, whose dates go stale. Seeded classes, assets, and tickets are fine to use.
+- Known defects are recorded as `it.fails(...)` with a `KNOWN DEFECT` title. They pass while the bug exists; whoever fixes the bug turns them into plain `it`.
+- Always run Vitest through the npm scripts, which use `api/scripts/vitest.mjs`. On Windows, a bare `npx vitest` started from a lowercase drive letter (`c:\…`, common in VS Code terminals) fails every file with "Vitest failed to find the runner".
+
+For a one-off manual smoke test, start the API the same way: set `DATA_DIR=<temp dir>`, `PORT=5150`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` (12+ chars), then use curl. Authenticated mutations need the session cookie plus the `X-CSRF-Token` header returned by `/api/auth/login` or `/api/auth/me`.
 
 The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_EMAIL`/`ADMIN_PASSWORD` bootstrap the first admin. Other env vars: `UI_ORIGINS` (CORS allowlist, credentials enabled), `STUDIO_ID`, `NODE_ENV`, `LICENSE_PUBLIC_KEY`, `APP_VERSION`.
 
