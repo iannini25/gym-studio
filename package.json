@@ -10,7 +10,9 @@
     "build:api": "npm --prefix api run build",
     "build:ui": "npm --prefix ui run build",
     "build": "npm run build:api && npm run build:ui",
-    "test": "npm --prefix api test",
-    "test:coverage": "npm --prefix api run test:coverage"
+    "test": "npm --prefix api test && npm --prefix ui test",
+    "test:coverage": "npm --prefix api run test:coverage && npm --prefix ui run test:coverage",
+    "test:api": "npm --prefix api test",
+    "test:ui": "npm --prefix ui test"
   }
 }

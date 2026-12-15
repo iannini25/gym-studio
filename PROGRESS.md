@@ -6,19 +6,22 @@ Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./p
 
 Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), NeDB storage today, moving to PostgreSQL behind repository ports in Phase 6 milestones 6.1–6.2. Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration + unit tests in `api/test/`, 100% coverage gate) and `npm run typecheck:test --prefix api`. CI pipeline: `.github/workflows/` (see "CI pipeline" in `CLAUDE.md`).
 
-Last updated: 2026-12-14 (CI split into a Build → Main unit tests → Smoke and regression pipeline, plus PR unit tests; test results published to run summaries)
+Last updated: 2026-12-15 (UI brought to 100% test coverage and added to the CI gate; git workflow rule added; branch protection on main verified)
 
 ## Next session: start here
 
-0. **Make PR unit tests required before merging** (if not done yet): add a branch protection rule (or ruleset) on `main` requiring the status check `tests / Unit tests`. This needs a repository admin; it is a GitHub setting, not a file.
-1. **UI test coverage (decided 2026-12-14: "API now, UI next").** Add UI test tooling (Vitest + jsdom + Testing Library in `ui/`), bring `ui/src` to 100% on all four metrics, and add the UI gate to CI. Then extend the coverage rule in `CLAUDE.md` to the UI.
-2. Then start **6.1 (repository ports)**. 100% API coverage must hold throughout. The in-process failure tests (`api/test/unit/failures.test.ts`, `internals.test.ts`) spy on NeDB datastores; in 6.1, move that injection to failing repository adapters.
-3. Coverage rule for all work: see "Test coverage rule" in `CLAUDE.md`.
-4. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline:** they must pass *unchanged* after 6.1. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
+1. Start **6.1 (repository ports)**. Begin with the git workflow in `CLAUDE.md`: latest `main` → feature branch → PR with auto-merge.
+2. 100% coverage (API and UI) must hold throughout. The in-process API failure tests (`api/test/unit/failures.test.ts`, `internals.test.ts`) spy on NeDB datastores; in 6.1, move that injection to failing repository adapters.
+3. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline:** they must pass *unchanged* after 6.1. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
+4. Open known defects (item 9 under "Known gaps") are good small follow-ups, each through its own PR.
 
 The milestone table is in [roadmap §8](./product%20requirement/07_iterative_implementation_roadmap.md). The target design is in [Pillar 8 v2.0.0](./product%20requirement/08_saas_platform_multitenancy.md) and [solution architecture §5.1, §7.4, §7.5, §21](./docs/solution-architecture.md). Do not start multi-tenancy (6.3) or PostgreSQL (6.2) before 6.0 and 6.1 are green. Milestone 6.2 needs a PostgreSQL instance: Docker, or a `DATABASE_URL`. As of 2026-12-14 the development machine has Docker Desktop 29.10 (WSL2 backend, Compose v5.8), Node 24.5, npm 11.10, Git 2.53, and GitHub CLI 2.106. A throwaway `postgres:17` container started and ran queries, including enabling RLS on a table. No project Compose file for PostgreSQL exists yet.
 
 ## Decisions made
+
+### 2026-12-15: Git workflow
+- Every change starts from the latest `main` (`git switch main && git fetch --prune origin && git pull --ff-only`), is made on a feature branch, and lands through a pull request with auto-merge turned on (`gh pr merge --auto --merge`). Rule in `CLAUDE.md` ("Git workflow").
+- `main` is protected (set 2026-12-14): pull requests need **Build and lint** and **tests / Unit tests** to pass, the branch must be up to date, the rules apply to admins, and force-pushes and deletion are blocked. Repository auto-merge was enabled for this workflow.
 
 ### 2026-12-14: CI pipeline
 - Separate workflows, in sequence: **Build** (compile + UI lint) on every push to any branch → **Main unit tests** after Build passes on `main` → **Smoke and regression** after those pass (placeholders until the suites exist). **PR unit tests** runs on pull requests into `main` and must pass before merging.
@@ -26,7 +29,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 
 ### 2026-12-14: 100% test coverage
 - All implemented features must have 100% test coverage on lines, statements, functions, and branches, and every future change must keep it (rule in `CLAUDE.md`, "Test coverage rule").
-- Order: the API first (done, enforced in CI), then the UI (next work item).
+- Order: the API first, then the UI. Both are done and enforced in CI (UI on 2026-12-15).
 - Only the retired license code (removed in 6.6) and `src/types.ts` are excluded. Genuinely unreachable code may use a `c8 ignore` comment with a stated reason.
 
 ### 2026-12-14: SaaS pivot (supersedes the self-hosted/licensed model)
@@ -85,7 +88,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - **6.5** Demo tenant factory.
    - **6.6** SaaS operations, and removal of license, installer, and air-gapped code.
 2. **Open platform-owner decisions** (Pillar 8 §9): seat counts per plan, hosting provider and region, demo windows, legal prerequisites (DPA, terms, privacy policy) before the first paying tenant holds real member data.
-3. **Test coverage:** API code is at 100% lines, statements, functions, and branches, enforced by `npm run test:coverage` and CI (decided 2026-12-14). Excluded: `src/types.ts` and the retired license files that 6.6 deletes. There are 9 `c8 ignore` sites for unreachable code, each with its reason. **The UI has no tests (0%)**; it is the next work item. Supertest is not used: integration tests run the API out of process, and unit tests call the in-process server over HTTP.
+3. **Test coverage:** API and UI code are at 100% lines, statements, functions, and branches, enforced by `npm run test:coverage` and CI. Excluded: type-only files and the retired API license files that 6.6 deletes. There are 9 `c8 ignore` sites in the API and 9 `v8 ignore` sites in the UI, each for unreachable code with its reason. Supertest is not used: API integration tests run the API out of process, and API unit tests call the in-process server over HTTP.
 4. **Superseded and no longer pursued:** Helm/Terraform for customers, customer clean-room install, customer rollback drill, air-gapped validation, license LTS policy. The Docker Compose images remain unverified (Docker is now installed, but the retired images were not built).
 5. **Phase 3–5 depth** is in the roadmap §8.1 backlog, after Phase 6, built tenant-aware.
 6. Phase 7 payment work: processor selection and tokenization, recurring charges, proration, smart payment dunning/retries, payment reconciliation, wallet-pass synchronization, and payment/settlement-dependent retail, network, family, and corporate workflows.
@@ -95,7 +98,26 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - (`api/test/integration/classes.test.ts`) A member who leaves a class waitlist cannot rejoin it (409 "already on the waitlist"), and leaving twice returns 200 instead of 404. Cause: waitlist rows keep their unique `waitlistKey` after they are cancelled or promoted, and `POST`/`DELETE /api/classes/:id/waitlist` look the key up without checking `status`. A promoted member whose booking is later cancelled is affected the same way.
    - (`api/test/unit/db.test.ts`) **Demo reset empties the facility module.** `resetDb()` seeds the facility assets and tickets through `seedDefaultData()`, then deletes them, so after `POST /api/seed/reset` there are no assets or tickets.
    - Not recorded as tests (minor, or only under Express 5): a disallowed CORS origin gets a 500 instead of a plain response without CORS headers. Under Express 5, which leaves `req.body` undefined when there is no body, `POST /api/members/:id/check-in` (`req.body.activity`) and `PUT /api/members/:id` (`Object.keys(updates)`) would throw and answer 500. Fix these as part of the Express 5 upgrade.
+   - (`ui/test/admin-forms.test.tsx`) **The member editor's duration presets land a day early across daylight saving in US time zones.** `MemberModal.handleDurationPreset` parses the start date as UTC midnight and adds months in local time: in `America/New_York`, "+3 Months" from 2027-01-15 gives 2027-04-14. CI runs in UTC and never saw it.
+   - (`ui/test/admin-dashboard.test.tsx`) **Mis-encoded separator in the member directory:** the phone/ID separator renders as `â€¢` instead of `•` (`AdminDashboard.tsx`).
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-15, 100% UI test coverage)
+
+- Added Vitest 5, jsdom, Testing Library (`react`, `user-event`, `jest-dom`), and `@vitest/coverage-v8` to `ui/`, with `ui/vitest.config.ts` (100% thresholds on all four metrics, UTC time zone), `ui/test/setup.ts`, `ui/tsconfig.test.json`, and the Windows drive-letter launcher `ui/scripts/vitest.mjs`.
+- `ui/test/` has 10 files (183 tests + 2 known defects): the API service against a stubbed `fetch`, branding, the local-storage fallback, the entry point, every admin and member component, and `App`. Components are tested by role, label, and text, with `apiService` methods spied on.
+- `ui/src` changes: 9 `v8 ignore` comments for unreachable code (each with its reason), the auto-renew checkbox handler moved into a named function so it can carry one, and a redundant `else if (action === 'cancel')` in `MembershipLifecyclePanel` simplified to `else`. No behavior changed.
+- CI: the shared **Unit tests** job now also installs the UI and runs its tests with the coverage gate (even when the API tests fail), publishes a UI summary, and uploads `ui-test-results`. **Build** also type-checks the UI tests. The summary script moved to `scripts/ci-summary.mjs` and takes a title (`API`/`UI`).
+- Root scripts: `npm test` and `npm run test:coverage` now run both packages; `npm run test:api` and `npm run test:ui` run one.
+- Docs: `CLAUDE.md` has the git workflow and the UI test guide, and the coverage rule now covers the UI; `.github/copilot-instructions.md` matches.
+
+## Verification (2026-12-15, 100% UI test coverage)
+
+- `npm run test:coverage --prefix ui`: 10 files, 183 passed + 2 expected failures; **100% statements (1418), branches (977), functions (419), lines (1289); 27 files fully covered.**
+- The UI gate fails when it should: one untested function in `src/utils/membership.ts` made it exit 1; removed afterwards.
+- Both known UI defects were confirmed to fail for the stated reason (for example the preset returned `2027-04-14`).
+- UI build, lint (exit 0, 5 known warnings), and test type-check pass; actionlint reports no problems in any workflow.
+- The pipeline ran in order on `main` for merge commit `cd9d6a7`: Build → Main unit tests → Smoke and regression, all passing. PR #1's required checks passed before it merged.
 
 ## Scope note (2026-12-14, CI pipeline)
 

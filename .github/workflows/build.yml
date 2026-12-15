@@ -1,5 +1,5 @@
-# Stage 1 of the pipeline. Runs on every push to every branch: compiles the API, the UI, and the API
-# tests, and lints the UI. On main, a successful run starts "Main unit tests" (main-unit-tests.yml).
+# Stage 1 of the pipeline. Runs on every push to every branch: compiles the API, the UI, and both
+# test suites, and lints the UI. On main, a successful run starts "Main unit tests" (main-unit-tests.yml).
 name: Build
 
 on:
@@ -49,6 +49,11 @@ jobs:
         if: ${{ !cancelled() && steps.install_api.outcome == 'success' }}
         run: npm run typecheck:test --prefix api
 
+      - name: Compile UI tests (type-check)
+        id: compile_ui_tests
+        if: ${{ !cancelled() && steps.install_ui.outcome == 'success' }}
+        run: npm run typecheck:test --prefix ui
+
       - name: Lint UI
         id: lint_ui
         if: ${{ !cancelled() && steps.install_ui.outcome == 'success' }}
@@ -65,6 +70,7 @@ jobs:
           COMPILE_API: ${{ steps.compile_api.outcome }}
           COMPILE_UI: ${{ steps.compile_ui.outcome }}
           COMPILE_TESTS: ${{ steps.compile_tests.outcome }}
+          COMPILE_UI_TESTS: ${{ steps.compile_ui_tests.outcome }}
           LINT_UI: ${{ steps.lint_ui.outcome }}
         run: |
           mark() { case "$1" in success) echo "✅ passed";; failure) echo "❌ failed";; skipped|'') echo "⏭️ not run";; *) echo "$1";; esac; }
@@ -78,6 +84,7 @@ jobs:
             echo "| Compile API | $(mark "$COMPILE_API") |"
             echo "| Compile UI (type-check and bundle) | $(mark "$COMPILE_UI") |"
             echo "| Compile API tests (type-check) | $(mark "$COMPILE_TESTS") |"
+            echo "| Compile UI tests (type-check) | $(mark "$COMPILE_UI_TESTS") |"
             echo "| Lint UI | $(mark "$LINT_UI") |"
             echo
             echo "Compiler errors and lint findings are shown as annotations above and in each step's log."

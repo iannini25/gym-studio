@@ -21,6 +21,15 @@ Before starting new feature work, read these in order:
 
 `.github/copilot-instructions.md` holds the same agent rules in longer form.
 
+## Git workflow (mandatory)
+
+`main` is protected: it only changes through pull requests whose **Build and lint** and **tests / Unit tests** checks pass. Work like this every time:
+1. **Start from the latest `main`:** `git switch main && git fetch --prune origin && git pull --ff-only`. Do this before any new work, even if you think `main` is current.
+2. **Create a feature branch from it:** `git switch -c <type>/<short-description>`, where `<type>` is `feat`, `fix`, `test`, `ci`, `docs`, or `chore` (for example `feat/tenant-context`). Never commit to `main` directly.
+3. **Commit and push the branch:** `git push -u origin <branch>`. Build runs on every push.
+4. **Open a pull request into `main` and turn on auto-merge:** `gh pr create --base main --fill` (or with a written title and body), then `gh pr merge --auto --merge`. It merges by itself once both required checks pass; if a check fails, fix it on the same branch and push again.
+5. **After it merges,** go back to step 1 before starting the next change.
+
 ## Commands
 
 Run these from the repo root. Each package has its own `node_modules`, so run `npm install` in `api/` and `ui/` separately.
@@ -30,16 +39,16 @@ Run these from the repo root. Each package has its own `node_modules`, so run `n
 | Build API + UI | `npm run build` |
 | Build one side | `npm run build:api` / `npm run build:ui` |
 | Lint UI (oxlint) | `npm run lint --prefix ui` |
-| API tests + 100% coverage gate (what CI runs) | `npm run test:coverage` (report: `api/coverage/index.html`) |
-| API tests without coverage (faster) | `npm test` |
-| One test file / watch mode | `npm test --prefix api -- test/unit/membership.test.ts` / `npm run test:watch --prefix api` |
-| Type-check the tests | `npm run typecheck:test --prefix api` |
+| All tests + 100% coverage gates (what CI runs) | `npm run test:coverage` (reports: `api/coverage/index.html`, `ui/coverage/index.html`) |
+| All tests without coverage (faster) | `npm test` (or `npm run test:api` / `npm run test:ui`) |
+| One test file / watch mode | `npm test --prefix api -- test/unit/membership.test.ts` (or `--prefix ui -- test/app.test.tsx`) / `npm run test:watch --prefix api` |
+| Type-check the tests | `npm run typecheck:test --prefix api` and `npm run typecheck:test --prefix ui` |
 | API dev (tsx watch, port 5000) | `npm run dev:api` |
 | UI dev (Vite, port 5173) | `npm run dev:ui` |
 | Run built API | `npm run start:api` |
 | License keygen / sign (retired model; removed in milestone 6.6) | `npm --prefix api run license:keygen` / `npm --prefix api run license:sign` |
 
-**Validation = build + UI lint + test type-check + `npm run test:coverage`.** Run all four locally before pushing; CI runs them too (Node 24, Ubuntu).
+**Validation = build + UI lint + both test type-checks + `npm run test:coverage`.** Run them locally before pushing; CI runs them too (Node 24, Ubuntu).
 
 ### CI pipeline (`.github/workflows/`)
 
@@ -47,22 +56,32 @@ The workflows run in this order:
 
 | Workflow | Runs when | What it does |
 | --- | --- | --- |
-| **Build** (`build.yml`) | Every push to any branch | Compiles the API, the UI, and the API tests, and lints the UI. Errors and lint findings appear as annotations; the summary shows each step's result. |
-| **PR unit tests** (`pr-unit-tests.yml`) | Every pull request into `main`, and each new commit pushed to it | Runs the full API suite with the 100% coverage gate. Branch protection on `main` should require its check, `tests / Unit tests`, before merging. |
+| **Build** (`build.yml`) | Every push to any branch | Compiles the API, the UI, and both test suites, and lints the UI. Errors and lint findings appear as annotations; the summary shows each step's result. |
+| **PR unit tests** (`pr-unit-tests.yml`) | Every pull request into `main`, and each new commit pushed to it | Runs the API and UI suites, each with its 100% coverage gate. Branch protection on `main` requires its check, `tests / Unit tests`, and Build's `Build and lint`, before merging. |
 | **Main unit tests** (`main-unit-tests.yml`) | After Build passes for a push to `main` (a merge) | Runs the same suite on that commit. If Build failed, this run fails without testing, so the next stage stays off. |
 | **Smoke and regression** (`smoke-regression.yml`) | After Main unit tests passes | Smoke tests, then regression tests. **Both are placeholders until those suites are written**; replace the placeholder steps there. |
 
-`unit-tests.yml` is the shared test job both unit-test workflows call. Its summary page shows the totals, known defects, results by file, each failed test with its error, and the coverage table (written by `api/scripts/ci-summary.mjs`). Failing tests are also annotated, and the results and coverage report are uploaded as the `api-test-results` artifact. Every workflow can also be started by hand (`workflow_dispatch`), except the PR one.
+`unit-tests.yml` is the shared test job both unit-test workflows call; keep its job name `Unit tests`, because branch protection requires `tests / Unit tests`. Its summary page shows, for the API and then the UI, the totals, known defects, results by file, each failed test with its error, and the coverage table (written by `scripts/ci-summary.mjs`). Failing tests are also annotated, and the results and coverage reports are uploaded as the `api-test-results` and `ui-test-results` artifacts. Every workflow can also be started by hand (`workflow_dispatch`), except the PR one.
 
 ### Test coverage rule (mandatory)
 
-**API code must stay at 100% coverage: lines, statements, functions, and branches.** `npm run test:coverage` fails below 100% (thresholds in `api/.c8rc.json`), and so does CI. This applies to every change, including bug fixes and refactors.
+**API and UI code must stay at 100% coverage: lines, statements, functions, and branches.** `npm run test:coverage` fails below 100% (thresholds in `api/.c8rc.json` and `ui/vitest.config.ts`), and so does CI. This applies to every change, including bug fixes and refactors.
 - **Tests ship in the same change as the code.** New or changed behavior is not done until its tests pass and coverage is still 100%. Run `npm run test:coverage` before calling work done; open `api/coverage/index.html` to find uncovered lines.
-- **Never lower a threshold, and never add a file to the `exclude` list in `api/.c8rc.json`.** The only exclusions are `src/types.ts` (no runtime code) and the retired license code that milestone 6.6 deletes.
-- **`/* c8 ignore next */` (or `start`/`stop`) only for code no test can reach,** such as a defensive fallback behind middleware that guarantees the value, a local-development default that tests must override, or a transpiler-generated branch. Put a one-line comment right above it saying why it is unreachable. Never use it to skip code that is merely hard to test: inject the failure instead. There are 9 today (8 `next` and one `start`/`stop` pair; list them with `grep -rn "c8 ignore" api/src`).
+- **Never lower a threshold, and never add a file to a coverage `exclude` list.** The only exclusions are type-only files (`api/src/types.ts`, `ui/src/types/index.ts`) and the retired API license code that milestone 6.6 deletes.
+- **Ignore comments only for code no test can reach,** such as a defensive guard behind middleware or a disabled button, a local-development default that tests must override, or a transpiler-generated branch. Put a one-line comment right above it saying why it is unreachable. Never use one to skip code that is merely hard to test (inject the failure or create the state instead), and don't "cover" code with events a real browser would block (for example a click on a disabled control). If the code itself is redundant, simplify it instead.
+  - API (c8): `/* c8 ignore next */` or `start`/`stop`. 9 today: `grep -rn "c8 ignore" api/src`.
+  - UI (Vitest v8): `/* v8 ignore next -- @preserve */` before a statement; in JSX, standalone `{/* v8 ignore start -- @preserve */}` … `{/* v8 ignore stop -- @preserve */}` around the element. The `-- @preserve` is required, and comments between JSX attributes or inside an expression are dropped by the build, so they do not work. 9 today: `grep -rn "v8 ignore" ui/src`.
 - **Cover every outcome of a route:** success, each validation error, each authorization failure, 404s, and the `catch` path (inject a datastore failure, see below).
 - **Known bugs:** if a test exposes a bug outside the change's scope, record it as `it.fails('KNOWN DEFECT: …')` and in `PROGRESS.md`, and don't assert the wrong behavior as correct.
-- **The UI is not under the gate yet.** The next work item adds UI test tooling (Vitest + jsdom + Testing Library) and brings `ui/src` to 100%. Once that lands, the same rule applies to the UI. Until then, keep UI changes minimal and note them in `PROGRESS.md` as needing tests.
+- **Cover every outcome of a component:** each render state (loading, empty, error, data), each user action and its failure, each permission variant, and responses that arrive after unmounting.
+
+### How the UI tests work
+
+`ui/test/` holds Vitest tests that run in jsdom and use Testing Library, so they find elements the way a user does: by role, label, and text. `ui/test/setup.ts` cleans up after each test, and tests run in UTC (`TZ` in `ui/vitest.config.ts`) so they behave the same on every machine. A test that is about time zones sets `process.env.TZ` itself.
+- Components that call the API: spy on the `apiService` method (`vi.spyOn(apiService, 'getMembers').mockResolvedValue(...)`); use `.mockRejectedValueOnce('boom')` for non-`Error` failures. `ui/test/apiService.test.ts` tests the service itself against a stubbed `fetch` (`mockFetch` in `ui/test/helpers.tsx`).
+- `ui/test/helpers.tsx` has data factories (`makeMember`, `makeStudio`, `makeUser`, `daysFromToday`) and `mockFetch`/`ok`/`fail`.
+- For races and late responses, return a promise the test resolves later (see the `deferred` helper in the test files) and unmount before resolving.
+- Third-party code jsdom cannot run is mocked (for example `qrcode`, which needs a canvas).
 
 ### How the API tests work
 
@@ -127,5 +146,6 @@ All of this belongs to the **retired self-hosted model**. Don't extend it; 6.6 r
 - Implement the minimum slice of the active phase only. The active phase is **Phase 6, re-scoped to SaaS multi-tenancy**: one milestone at a time, starting with 6.0. Check `PROGRESS.md`. Don't add Phase 3–5 depth (roadmap §8.1 backlog) until Phase 6 is done, so new features are built tenant-aware.
 - A studio can only see its own data. Never add a query, job, export, or endpoint that can return another tenant's records. Platform users (`platform-admin`, `platform-sales`) see tenant metadata only, never member data. Demo reset or seed operations may only ever touch demo tenants.
 - Full-stack features change the API and the UI in the same change, with types kept in sync.
-- Every change ships with its tests and keeps API coverage at 100% on all four metrics (see "Test coverage rule" above). A change that lowers coverage is not done.
+- Every change ships with its tests and keeps API and UI coverage at 100% on all four metrics (see "Test coverage rule" above). A change that lowers coverage is not done.
+- Every change goes through a feature branch and an auto-merging pull request, starting from the latest `main` (see "Git workflow" above).
 - Don't present unverified work as done. `PROGRESS.md` records what was actually verified and what was not.

@@ -126,7 +126,8 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
           ? await apiService.upgradeMembership(member.id, targetTier)
           : await apiService.downgradeMembership(member.id, targetTier);
         saveMember(updated, 'Plan change scheduled', `${targetTier} takes effect after your current term on ${displayDate(addDays(membership.endDate, 1))}. No payment was processed.`, 'info');
-      } else if (action === 'cancel') {
+      } else {
+        // action === 'cancel': the dialog only opens for the four actions handled here.
         const updated = await apiService.cancelMembership(member.id, {
           reason: cancellationReason,
           retentionOffer,

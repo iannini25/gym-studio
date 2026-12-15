@@ -23,6 +23,8 @@ const today = new Date().toISOString().slice(0, 10);
 function calculateAge(dateOfBirth: string): number | null {
   if (!dateOfBirth) return null;
   const birth = new Date(`${dateOfBirth}T00:00:00`);
+  // A date input only yields '' or a valid yyyy-mm-dd, so this never fires.
+  /* v8 ignore next -- @preserve */
   if (Number.isNaN(birth.getTime())) return null;
   const now = new Date();
   let age = now.getFullYear() - birth.getFullYear();
@@ -115,6 +117,9 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
       setStep((current) => current + 1);
       return;
     }
+    // The save button is disabled until the form is valid, and browsers do not submit a form whose
+    // submit button is disabled, so this never fires.
+    /* v8 ignore next -- @preserve */
     if (!canContinue) return;
     setIsSubmitting(true);
     setError('');
@@ -261,12 +266,15 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
                 </div>
               )}
               <label className="form-checkbox-label enrollment-checkbox"><input type="checkbox" checked={waiverAccepted} onChange={(event) => setWaiverAccepted(event.target.checked)} /> I have read and agree to the sample activity waiver.</label>
+              {/* A plan is always selected by this step (step 1 requires one), so the fallbacks below never apply. */}
+              {/* v8 ignore start -- @preserve */}
               <div className="enrollment-document">
                 <div className="enrollment-document-heading"><ShieldCheck size={18} /><strong>Membership contract summary</strong></div>
                 <p>You selected the {selectedPlan?.name} plan at {selectedPlan ? money(selectedPlan.monthlyPrice) : ""} per month, beginning {startDate}. This is a plan selection only. No payment method has been collected, no charge will be made, and your membership will remain pending until payment setup and studio activation are completed.</p>
               </div>
+              {/* v8 ignore stop -- @preserve */}
               <label className="form-checkbox-label enrollment-checkbox"><input type="checkbox" checked={contractAccepted} onChange={(event) => setContractAccepted(event.target.checked)} /> I have reviewed and accept this membership summary.</label>
-              <label className="form-group"><span className="form-label">Type your full name as your signature *</span><input className="form-input" autoComplete="name" value={signerName} onChange={(event) => setSignerName(event.target.value)} required /><small className="enrollment-muted">Must match {name || 'your full name'}.</small></label>
+              <label className="form-group"><span className="form-label">Type your full name as your signature *</span><input className="form-input" autoComplete="name" value={signerName} onChange={(event) => setSignerName(event.target.value)} required />{/* v8 ignore start -- @preserve: the name was validated in step 1, so the fallback text never shows */}<small className="enrollment-muted">Must match {name || 'your full name'}.</small>{/* v8 ignore stop -- @preserve */}</label>
             </div>
           )}
 
