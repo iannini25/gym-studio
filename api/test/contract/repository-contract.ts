@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   reservationKey,
   type ClassBooking,
@@ -150,6 +150,18 @@ export function repositoryContract(adapter: ContractAdapter): void {
     persistence = await adapter.create();
     await persistence.init();
     repos = persistence.repositories;
+  });
+
+  afterEach(async () => {
+    await persistence.close();
+  });
+
+  describe('setup', () => {
+    it('can prepare the store again without losing data', async () => {
+      await repos.members.insert(ctx, seedMembers[0]);
+      await persistence.init();
+      expect(await repos.members.list(ctx)).toEqual([seedMembers[0]]);
+    });
   });
 
   describe('members', () => {

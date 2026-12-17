@@ -1,0 +1,129 @@
+// The repository contract suite on the PostgreSQL adapter, plus the adapter's own behavior: migrations,
+// configuration checks, and a lost connection.
+//
+// It needs a PostgreSQL server in TEST_DATABASE_URL. scripts/vitest.mjs starts a throwaway one in Docker
+// when the variable is unset; CI provides one as a service container. Every store gets its own schema,
+// dropped after the file, so the tests never touch each other's data or the database's own tables.
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { systemContext } from '../../src/application/tenancy.js';
+import { MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
+import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
+import { repositoryContract } from './repository-contract.js';
+
+const url = process.env.TEST_DATABASE_URL;
+const ctx = systemContext('contract');
+const schemas: string[] = [];
+
+function newSchema(): string {
+  const schema = `test_${randomUUID().replaceAll('-', '')}`;
+  schemas.push(schema);
+  return schema;
+}
+
+/** Runs SQL outside the adapter, as the database owner. */
+async function admin<T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    return (await client.query<T>(sql, params)).rows;
+  } finally {
+    await client.end();
+  }
+}
+
+if (!url) {
+  describe('PostgreSQL adapter', () => {
+    it('needs a PostgreSQL server', () => {
+      throw new Error('Set TEST_DATABASE_URL, or run the tests through npm (scripts/vitest.mjs) with Docker available');
+    });
+  });
+} else {
+  afterAll(async () => {
+    if (schemas.length > 0) await admin(`DROP SCHEMA IF EXISTS ${schemas.join(', ')} CASCADE`);
+  });
+
+  describe('repository contract: PostgreSQL adapter', () => {
+    repositoryContract({
+      create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() }),
+      rollsBack: true,
+      multiTenant: true
+    });
+  });
+
+  describe('the PostgreSQL adapter', () => {
+    it('describes itself without the password', async () => {
+      const persistence = createPostgresPersistence({
+        connectionString: 'postgresql://app:secret-password@db.example.test:5433/studio',
+        schema: 'public'
+      });
+      expect(persistence).toMatchObject({
+        name: 'PostgreSQL',
+        description: 'PostgreSQL database',
+        location: 'postgresql://db.example.test:5433/studio (schema public)'
+      });
+      await persistence.close();
+    });
+
+    it('accepts only plain lower-case schema names', () => {
+      for (const schema of ['', 'Public', 'a-b', 'x; DROP TABLE members', '1abc', 'a'.repeat(64)]) {
+        expect(() => createPostgresPersistence({ connectionString: url, schema })).toThrow(`Invalid PostgreSQL schema name: ${schema}`);
+      }
+    });
+
+    it('creates its schema and records each migration once', async () => {
+      const schema = newSchema();
+      const persistence = createPostgresPersistence({ connectionString: url, schema, maxConnections: 2 });
+      await persistence.init();
+      await persistence.init();
+      const applied = await admin<{ version: number; name: string }>(`SELECT version, name FROM ${schema}.schema_migrations ORDER BY version`);
+      expect(applied).toEqual(MIGRATIONS.map(({ version, name }) => ({ version, name })));
+      await persistence.close();
+    });
+
+    it('lets concurrent starts migrate the same schema once', async () => {
+      const schema = newSchema();
+      const starts = Array.from({ length: 3 }, () => createPostgresPersistence({ connectionString: url, schema }));
+      await Promise.all(starts.map((persistence) => persistence.init()));
+      expect(await admin(`SELECT version FROM ${schema}.schema_migrations`)).toHaveLength(MIGRATIONS.length);
+      await Promise.all(starts.map((persistence) => persistence.close()));
+    });
+
+    it('applies none of the pending migrations when one fails', async () => {
+      const schema = newSchema();
+      // A table in the way makes the first migration fail part-way through.
+      await admin(`CREATE SCHEMA ${schema}; CREATE TABLE ${schema}.class_bookings (blocking boolean)`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await expect(persistence.init()).rejects.toThrow(/already exists/);
+      const tables = await admin<{ table_name: string }>(
+        'SELECT table_name FROM information_schema.tables WHERE table_schema = $1', [schema]);
+      expect(tables).toEqual([{ table_name: 'class_bookings' }]);
+      await persistence.close();
+    });
+
+    it('rejects a tenant id that is not a UUID instead of reading another tenant', async () => {
+      const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
+      await persistence.init();
+      await expect(persistence.repositories.members.list({ ...ctx, tenantId: 'not-a-uuid' })).rejects.toThrow(/uuid/);
+      await persistence.close();
+    });
+
+    it('survives losing an idle connection', async () => {
+      const schema = newSchema();
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const terminated = await admin(
+        'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1',
+        [`gym-studio-api:${schema}`]
+      );
+      expect(terminated).toHaveLength(1);
+      await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('PostgreSQL connection lost:', expect.any(String)));
+      errors.mockRestore();
+      // The pool replaces the lost connection.
+      expect(await persistence.repositories.members.count(ctx)).toBe(0);
+      await persistence.close();
+    });
+  });
+}

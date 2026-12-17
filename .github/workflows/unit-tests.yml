@@ -1,5 +1,6 @@
 # Shared definition of the unit test job, called by "PR unit tests" and "Main unit tests".
-# Runs every API test (integration + unit) and every UI test, each under its 100% coverage gate
+# Runs every API test (integration, unit, and the repository contract suite on every adapter, with
+# PostgreSQL from a service container) and every UI test, each under its 100% coverage gate
 # (api/.c8rc.json and ui/vitest.config.ts), and publishes the results and coverage to the job summary
 # and as artifacts. The job name stays "Unit tests": branch protection requires "tests / Unit tests".
 name: Unit tests (shared)
@@ -20,6 +21,21 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The PostgreSQL adapter's tests run against it (TEST_DATABASE_URL below). Data lives only as long as the job.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,6 +58,8 @@ jobs:
       - name: Run API tests with the 100% coverage gate
         id: api_tests
         working-directory: api
+        env:
+          TEST_DATABASE_URL: postgresql://test:test@localhost:5432/test
         # default: readable log; github-actions: failure annotations; json: input for the summary.
         run: >-
           npm run test:coverage --

@@ -557,6 +557,7 @@ export function createMemoryPersistence(): Persistence {
     location: 'process memory',
     repositories: createRepositories(state, AUTOCOMMIT),
     unitOfWork: transactionalUnitOfWork(state),
-    async init() {}
+    async init() {},
+    async close() {}
   };
 }
