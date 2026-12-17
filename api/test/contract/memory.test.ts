@@ -5,8 +5,6 @@ import { repositoryContract } from './repository-contract.js';
 
 describe('repository contract: in-memory adapter', () => {
   repositoryContract({
-    create: async () => createMemoryPersistence(),
-    rollsBack: true,
-    multiTenant: true
+    create: async () => createMemoryPersistence()
   });
 });

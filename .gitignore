@@ -15,7 +15,7 @@ deployment/backups/
 deployment/*.pem
 deployment/*license*.json
 
-# Document Database dynamic runtime files (seeds in database/seeds/ are tracked)
+# Leftover NeDB files from before milestone 6.2 (the database is PostgreSQL now; seeds in database/seeds/ are tracked)
 database/data/**/*.db
 database/data/**/*.db~
 

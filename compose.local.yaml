@@ -1,10 +1,22 @@
 # Local stack for `npm start -- -docker [-dev|-demo]` (scripts/run.mjs), which passes SEED_PROFILE
 # and runs one Compose project per profile (gym-studio-dev, gym-studio-demo), so each profile keeps
-# its own data volume. For local development and demos only: not a production deployment.
-#
-# The data store is NeDB inside the API container (a volume at /data). Milestone 6.2 adds a
-# PostgreSQL service here.
+# its own database volume (gym-studio-<profile>_pgdata). For local development and demos only: not a
+# production deployment.
 services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: gym
+      POSTGRES_PASSWORD: gym
+      POSTGRES_DB: gym
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "gym"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
   api:
     image: gym-studio-api:local
     build:
@@ -14,14 +26,15 @@ services:
       # development: the retired license model would deny admin writes in production without a key.
       NODE_ENV: development
       PORT: 5000
-      DATA_DIR: /data
+      DATABASE_URL: postgresql://gym:gym@db:5432/gym
       SEED_PROFILE: ${SEED_PROFILE:-dev}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@studio.test}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-local-admin-password}
       # Browsers send Origin on same-origin POSTs, so the UI's own address must be allowed.
       UI_ORIGINS: http://localhost:${UI_PORT:-8080},http://127.0.0.1:${UI_PORT:-8080}
-    volumes:
-      - data:/data
+    depends_on:
+      db:
+        condition: service_healthy
     expose:
       - "5000"
     healthcheck:
@@ -45,4 +58,4 @@ services:
         condition: service_healthy
 
 volumes:
-  data:
+  pgdata:

@@ -29,12 +29,8 @@ import type {
 } from '../../src/types.js';
 
 export interface ContractAdapter {
-  /** A new, empty store. */
+  /** A new, empty store. Every adapter holds any number of tenants and rolls back failed units of work. */
   create(): Promise<Persistence>;
-  /** Whether a failed unit of work leaves no trace (adapters with transactions). */
-  rollsBack: boolean;
-  /** Whether the adapter holds more than one tenant. A single-tenant adapter must refuse the others. */
-  multiTenant: boolean;
 }
 
 const SEEDS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds/demo');
@@ -658,46 +654,41 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await persistence.unitOfWork.run(ctx, async () => 'next')).toBe('next');
     });
 
-    if (adapter.rollsBack) {
-      it('undoes every write of work that fails', async () => {
-        const [kept, changed, removed] = seedMembers;
-        await repos.members.insertMany(ctx, [kept, changed, removed]);
-        await repos.classes.insertMany(ctx, [studioClass('CLS-A', { capacity: 5, spotsLeft: 2 })]);
-        await repos.settings.saveBranding(ctx, { studioName: 'Before' } as any);
-        await repos.license.saveLegacyLicense({ sku: 'BEFORE' });
+    it('refuses to start a unit of work inside another one', async () => {
+      await expect(persistence.unitOfWork.run(ctx, () => persistence.unitOfWork.run(ctx, async () => 'inner')))
+        .rejects.toThrow('A unit of work cannot start inside another one');
+      expect(await persistence.unitOfWork.run(ctx, async () => 'next')).toBe('next');
+    });
 
-        await expect(persistence.unitOfWork.run(ctx, async (tx) => {
-          await tx.members.insert(ctx, { ...kept, id: 'MEM-ADDED' });
-          await tx.members.save(ctx, { ...changed, name: 'Changed' });
-          await tx.members.delete(ctx, removed.id);
-          await tx.classes.reserveSpot(ctx, 'CLS-A');
-          await tx.settings.saveBranding(ctx, { studioName: 'After' } as any);
-          await tx.settings.insertAccessPassKey(ctx, 'key-in-failed-work');
-          await tx.license.saveLegacyLicense({ sku: 'AFTER' });
-          await tx.users.insert(ctx, user('USR-1', 'one@example.test'));
-          await tx.users.insert(ctx, user('USR-2', 'one@example.test'));
-        })).rejects.toThrow();
+    it('undoes every write of work that fails', async () => {
+      const [kept, changed, removed] = seedMembers;
+      await repos.members.insertMany(ctx, [kept, changed, removed]);
+      await repos.classes.insertMany(ctx, [studioClass('CLS-A', { capacity: 5, spotsLeft: 2 })]);
+      await repos.settings.saveBranding(ctx, { studioName: 'Before' } as any);
+      await repos.license.saveLegacyLicense({ sku: 'BEFORE' });
 
-        expect(byId(await repos.members.list(ctx))).toEqual(byId([kept, changed, removed]));
-        expect((await repos.classes.findById(ctx, 'CLS-A'))!.spotsLeft).toBe(2);
-        expect(await repos.settings.getBranding(ctx)).toEqual({ studioName: 'Before' });
-        expect(await repos.settings.getAccessPassKey(ctx)).toBeNull();
-        expect(await repos.license.getLegacyLicense()).toEqual({ sku: 'BEFORE' });
-        expect(await repos.users.count(ctx)).toBe(0);
-      });
-    }
+      await expect(persistence.unitOfWork.run(ctx, async (tx) => {
+        await tx.members.insert(ctx, { ...kept, id: 'MEM-ADDED' });
+        await tx.members.save(ctx, { ...changed, name: 'Changed' });
+        await tx.members.delete(ctx, removed.id);
+        await tx.classes.reserveSpot(ctx, 'CLS-A');
+        await tx.settings.saveBranding(ctx, { studioName: 'After' } as any);
+        await tx.settings.insertAccessPassKey(ctx, 'key-in-failed-work');
+        await tx.license.saveLegacyLicense({ sku: 'AFTER' });
+        await tx.users.insert(ctx, user('USR-1', 'one@example.test'));
+        await tx.users.insert(ctx, user('USR-2', 'one@example.test'));
+      })).rejects.toThrow();
+
+      expect(byId(await repos.members.list(ctx))).toEqual(byId([kept, changed, removed]));
+      expect((await repos.classes.findById(ctx, 'CLS-A'))!.spotsLeft).toBe(2);
+      expect(await repos.settings.getBranding(ctx)).toEqual({ studioName: 'Before' });
+      expect(await repos.settings.getAccessPassKey(ctx)).toBeNull();
+      expect(await repos.license.getLegacyLicense()).toEqual({ sku: 'BEFORE' });
+      expect(await repos.users.count(ctx)).toBe(0);
+    });
   });
 
   describe('tenant isolation', () => {
-    if (!adapter.multiTenant) {
-      it('refuses a context for a tenant it does not hold', async () => {
-        await expect(repos.members.list(tenantB)).rejects.toThrow();
-        await expect(repos.settings.getBranding(tenantB)).rejects.toThrow();
-        await expect(persistence.unitOfWork.run(tenantB, async () => 'ran')).rejects.toThrow();
-      });
-      return;
-    }
-
     /** One record in every tenant-owned repository. */
     async function fill(tenant: TenantContext): Promise<void> {
       await repos.members.insertMany(tenant, seedMembers);
@@ -800,7 +791,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
         await tx.members.insert(ctx, seedMembers[0]);
         await tx.members.list(tenantB);
       })).rejects.toThrow();
-      if (adapter.rollsBack) expect(await repos.members.count(ctx)).toBe(0);
+      expect(await repos.members.count(ctx)).toBe(0);
       expect(await repos.members.count(tenantB)).toBe(0);
     });
   });

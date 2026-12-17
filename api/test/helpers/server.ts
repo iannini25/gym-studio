@@ -1,14 +1,15 @@
-// Starts the real API as a child process against a throwaway data directory.
+// Starts the real API as a child process against a throwaway schema in the tests' PostgreSQL.
 //
 // The suite is deliberately black-box (HTTP only, no imports from src/): it is the
 // parity baseline for milestones 6.1–6.3, so it must keep passing while the
 // persistence layer behind the routes is replaced.
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dropSchemas, newTestSchema, testDatabaseUrl } from './database.js';
 
 const API_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const STARTUP_TIMEOUT_MS = 45_000;
@@ -24,6 +25,8 @@ export const ADMIN = {
 const API_ENV_KEYS = [
   'PORT',
   'DATA_DIR',
+  'DATABASE_URL',
+  'DATABASE_SCHEMA',
   'ADMIN_EMAIL',
   'ADMIN_PASSWORD',
   'UI_ORIGINS',
@@ -37,7 +40,8 @@ const API_ENV_KEYS = [
 
 export interface TestServer {
   baseUrl: string;
-  dataDir: string;
+  /** The PostgreSQL schema that holds this API's data. */
+  schema: string;
   output(): string;
   stop(): Promise<void>;
 }
@@ -56,18 +60,20 @@ export function freePort(): Promise<number> {
 }
 
 export async function startServer(extraEnv: Record<string, string> = {}): Promise<TestServer> {
-  const dataDir = await mkdtemp(path.join(tmpdir(), 'gym-api-test-'));
+  const schema = newTestSchema();
   const port = await freePort();
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of API_ENV_KEYS) delete env[key];
   Object.assign(env, {
     NODE_ENV: 'test',
     PORT: String(port),
-    DATA_DIR: dataDir,
+    // Without a test database the API refuses to start, which fails the test with its output.
+    ...(testDatabaseUrl ? { DATABASE_URL: testDatabaseUrl } : {}),
+    DATABASE_SCHEMA: schema,
     ADMIN_EMAIL: ADMIN.email,
     ADMIN_PASSWORD: ADMIN.password,
     // Point dotenv at a file that does not exist so api/.env is never loaded.
-    DOTENV_CONFIG_PATH: path.join(dataDir, 'no-such.env')
+    DOTENV_CONFIG_PATH: path.join(tmpdir(), `gym-api-tests-no-such-${randomUUID()}.env`)
   }, extraEnv);
 
   // `node --import tsx` keeps the API in a single process. The IPC channel lets stop() ask it to exit
@@ -93,7 +99,7 @@ export async function startServer(extraEnv: Record<string, string> = {}): Promis
       await exited;
       clearTimeout(forced);
     }
-    await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await dropSchemas([schema]);
   };
 
   const deadline = Date.now() + STARTUP_TIMEOUT_MS;
@@ -104,7 +110,7 @@ export async function startServer(extraEnv: Record<string, string> = {}): Promis
     }
     try {
       const response = await fetch(`${baseUrl}/api/health`);
-      if (response.ok) return { baseUrl, dataDir, output: () => output, stop };
+      if (response.ok) return { baseUrl, schema, output: () => output, stop };
     } catch {
       // Not listening yet.
     }
