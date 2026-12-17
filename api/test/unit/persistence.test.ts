@@ -1,6 +1,6 @@
-// The persistence ports' registry and the NeDB adapter's own guarantees, tested directly: the tenant
-// guard, keeping NeDB's `_id` out of domain records, the retired license store, and the ordering of
-// units of work. Route-level behavior of every repository is covered through the API suites.
+// The persistence ports' registry and details specific to the NeDB adapter: its tenant guard's message,
+// keeping NeDB's `_id` out of domain records, and where the retired license store keeps the import time.
+// The guarantees every adapter shares are tested by the repository contract suite (test/contract/).
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -12,14 +12,6 @@ import type { Member } from '../../src/types.js';
 
 const ctx = systemContext('test');
 const otherTenant: TenantContext = { ...ctx, tenantId: 'another-tenant' };
-
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 describe('the persistence registry', () => {
   // Runs first: nothing in this worker has registered an adapter yet.
@@ -94,33 +86,5 @@ describe('the NeDB adapter', () => {
     expect(await license.getSignedLicense()).toEqual({ payload: { licenseId: 'L1' }, signature: 'sig' });
     expect(await persistence.stores.config.findOneAsync({ key: 'signed-license' }))
       .toMatchObject({ importedAt: '2026-12-15T00:00:00.000Z' });
-  });
-
-  it('runs units of work one at a time, in order, with transaction-bound repositories', async () => {
-    const events: string[] = [];
-    const firstMayFinish = deferred();
-    const first = persistence.unitOfWork.run(ctx, async (repos) => {
-      expect(repos).toBe(persistence.repositories);
-      events.push('first started');
-      await firstMayFinish.promise;
-      events.push('first finished');
-      return 1;
-    });
-    const second = persistence.unitOfWork.run(ctx, async () => {
-      events.push('second started');
-      return 2;
-    });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(events).toEqual(['first started']);
-    firstMayFinish.resolve();
-    expect(await Promise.all([first, second])).toEqual([1, 2]);
-    expect(events).toEqual(['first started', 'first finished', 'second started']);
-  });
-
-  it('releases the next unit of work when one fails', async () => {
-    await expect(persistence.unitOfWork.run(ctx, async () => {
-      throw new Error('work failed');
-    })).rejects.toThrow('work failed');
-    expect(await persistence.unitOfWork.run(ctx, async () => 'next')).toBe('next');
   });
 });

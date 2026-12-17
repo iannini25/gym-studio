@@ -608,7 +608,10 @@ The present scaffold is a single-studio application. Since milestone 6.1 (2026-1
    - `infrastructure/persistence/nedb/`: the adapter. It refuses any tenant but the default one. Its unit of work serializes but cannot roll back, so multi-record writes keep compensating steps until NeDB is retired.
    - `server.ts`: the composition root.
    - `application/data-setup.ts`: seeding and the demo reset, through the ports.
-3. **6.2:** Add the PostgreSQL and in-memory adapters and the shared contract suite; switch the runtime to PostgreSQL; retire NeDB and `database/data/`. The current `database/schema.sql` is illustrative only; replace it with adapter-owned migrations.
+3. **6.2:** Add the PostgreSQL and in-memory adapters and the shared contract suite; switch the runtime to PostgreSQL; retire NeDB and `database/data/`. The current `database/schema.sql` is illustrative only; replace it with adapter-owned migrations. Built in three steps:
+   - **Done 2026-12-16:** `infrastructure/persistence/memory/`, the in-memory adapter. It holds any number of tenants, copies records in and out, and rolls a failed unit of work back through an undo journal. The shared contract suite is `api/test/contract/repository-contract.ts`; it runs on the in-memory and NeDB adapters, with flags for rollback and multi-tenancy (NeDB has neither, so it is instead checked to refuse other tenants).
+   - Next: the PostgreSQL adapter, its versioned migrations, and the local PostgreSQL container, passing the same suite.
+   - Then: PostgreSQL becomes the runtime store and NeDB is retired.
 4. **6.3–6.6:** As in the roadmap.
 
 Other prototype gaps to close along the way:

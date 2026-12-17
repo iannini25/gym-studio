@@ -8,7 +8,11 @@
 // - Tenant-owned repositories take a TenantContext first and see only that tenant's records.
 //   LicenseRepository is the one deployment-wide store; it belongs to the retired licensing model and is
 //   removed in milestone 6.6.
-// - A guarantee a caller relies on is stated on the method, and every adapter must provide it.
+// - Records are values: changing a record a repository returned, or one a caller passed in, never changes
+//   what is stored. Lists come back in no particular order unless the method says otherwise.
+// - `insertMany` is all or nothing: when one record is rejected, none is stored.
+// - A guarantee a caller relies on is stated on the method, and every adapter must provide it. The shared
+//   repository contract suite (api/test/contract/) tests these guarantees on every adapter.
 import type { Branding } from '../branding.js';
 import type {
   ClassWaitlistEntry,
@@ -86,9 +90,10 @@ export interface MemberRepository {
   findById(ctx: TenantContext, id: string): Promise<Member | null>;
   findByIds(ctx: TenantContext, ids: readonly string[]): Promise<Member[]>;
   count(ctx: TenantContext): Promise<number>;
+  /** Rejects a second member with the same id. */
   insert(ctx: TenantContext, member: Member): Promise<void>;
   insertMany(ctx: TenantContext, members: readonly Member[]): Promise<void>;
-  /** Replaces the stored member that has the same id. */
+  /** Replaces the stored member that has the same id; does nothing when there is none. */
   save(ctx: TenantContext, member: Member): Promise<void>;
   /** False when there was no such member. */
   delete(ctx: TenantContext, id: string): Promise<boolean>;
@@ -101,7 +106,7 @@ export interface StudioRepository {
   list(ctx: TenantContext): Promise<StudioDetails[]>;
   count(ctx: TenantContext): Promise<number>;
   insert(ctx: TenantContext, studio: StudioDetails): Promise<StudioDetails>;
-  /** Replaces the tenant's studio record. */
+  /** Replaces the tenant's studio record; does nothing when there is none. */
   save(ctx: TenantContext, studio: StudioDetails): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
@@ -114,6 +119,7 @@ export interface ClassRepository {
   /** Atomically gives one spot back. False, and nothing changes, when the class is already at capacity or missing. */
   releaseSpot(ctx: TenantContext, id: string): Promise<boolean>;
   count(ctx: TenantContext): Promise<number>;
+  /** Rejects a class whose id is taken. */
   insertMany(ctx: TenantContext, classes: readonly StudioClass[]): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
@@ -126,7 +132,7 @@ export interface ClassBookingRepository {
   /** Rejects a second booking with the same bookingKey. */
   insert(ctx: TenantContext, booking: ClassBooking): Promise<void>;
   delete(ctx: TenantContext, id: string): Promise<void>;
-  /** Atomically marks the booking as being cancelled. False when another request already claimed it. */
+  /** Atomically marks the booking as being cancelled. False when another request already claimed it, or there is no such booking. */
   claimCancellation(ctx: TenantContext, id: string): Promise<boolean>;
   releaseCancellation(ctx: TenantContext, id: string): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
@@ -152,9 +158,9 @@ export interface EnrollmentRepository {
   list(ctx: TenantContext): Promise<EnrollmentRecord[]>;
   findByMember(ctx: TenantContext, memberId: string): Promise<EnrollmentRecord | null>;
   count(ctx: TenantContext): Promise<number>;
-  /** Rejects a second enrollment for the same member. */
+  /** Rejects a second enrollment with the same id or for the same member. */
   insert(ctx: TenantContext, enrollment: EnrollmentRecord): Promise<void>;
-  /** Replaces the stored enrollment that has the same id. */
+  /** Replaces the stored enrollment that has the same id; does nothing when there is none. */
   save(ctx: TenantContext, enrollment: EnrollmentRecord): Promise<void>;
   delete(ctx: TenantContext, id: string): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
@@ -170,14 +176,15 @@ export interface UserRepository {
   findActiveByEmail(ctx: TenantContext, email: string): Promise<UserAccount | null>;
   findByMemberId(ctx: TenantContext, memberId: string): Promise<UserAccount | null>;
   count(ctx: TenantContext): Promise<number>;
-  /** Rejects a second account with the same email. */
+  /** Rejects a second account with the same id or email. */
   insert(ctx: TenantContext, user: UserAccount): Promise<void>;
-  /** Replaces the stored account that has the same id. */
+  /** Replaces the stored account that has the same id; does nothing when there is none. Rejects an email another account has. */
   save(ctx: TenantContext, user: UserAccount): Promise<void>;
   delete(ctx: TenantContext, id: string): Promise<void>;
 }
 
 export interface SessionRepository {
+  /** Rejects a second session with the same token hash. */
   insert(ctx: TenantContext, session: SessionRecord): Promise<void>;
   findByTokenHash(ctx: TenantContext, tokenHash: string): Promise<SessionRecord | null>;
   deleteByTokenHash(ctx: TenantContext, tokenHash: string): Promise<void>;
@@ -220,6 +227,7 @@ export interface FacilityAssetRepository {
   list(ctx: TenantContext): Promise<FacilityAsset[]>;
   findById(ctx: TenantContext, id: string): Promise<FacilityAsset | null>;
   count(ctx: TenantContext): Promise<number>;
+  /** Rejects an asset whose id or tag code is taken. */
   insertMany(ctx: TenantContext, assets: readonly FacilityAsset[]): Promise<void>;
   setStatus(ctx: TenantContext, id: string, status: FacilityAssetStatus, updatedAt: string): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
@@ -229,9 +237,10 @@ export interface MaintenanceTicketRepository {
   list(ctx: TenantContext): Promise<MaintenanceTicket[]>;
   findById(ctx: TenantContext, id: string): Promise<MaintenanceTicket | null>;
   count(ctx: TenantContext): Promise<number>;
+  /** Rejects a ticket whose id is taken. */
   insert(ctx: TenantContext, ticket: MaintenanceTicket): Promise<void>;
   insertMany(ctx: TenantContext, tickets: readonly MaintenanceTicket[]): Promise<void>;
-  /** Sets the given fields and leaves the others unchanged. */
+  /** Sets the given fields and leaves the others unchanged; does nothing when there is no such ticket. */
   update(ctx: TenantContext, id: string, changes: Partial<MaintenanceTicket>): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
@@ -242,8 +251,9 @@ export interface OrientationRequestRepository {
   findPendingForMember(ctx: TenantContext, memberId: string): Promise<OrientationRequest | null>;
   /** The pending request with this id; with `memberId`, only when it belongs to that member. */
   findPending(ctx: TenantContext, id: string, memberId?: string): Promise<OrientationRequest | null>;
+  /** Rejects a request whose id is taken. */
   insert(ctx: TenantContext, request: OrientationRequest): Promise<void>;
-  /** Replaces the stored request that has the same id. */
+  /** Replaces the stored request that has the same id; does nothing when there is none. */
   save(ctx: TenantContext, request: OrientationRequest): Promise<void>;
   deleteForMember(ctx: TenantContext, memberId: string): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
@@ -273,7 +283,8 @@ export interface Repositories {
  * Groups a multi-record change. Use the repositories passed to `work`, not repositories(), inside it.
  *
  * - Units of work for the same tenant never interleave: each one sees the effects of those before it.
- * - Atomicity: an adapter with transactions (PostgreSQL, milestone 6.2) commits all of the work or none
+ * - The repositories passed to `work` serve only the tenant of `ctx`.
+ * - Atomicity: an adapter with transactions (in-memory and PostgreSQL) commits all of the work or none
  *   of it. The NeDB adapter cannot roll back, so callers that undo partial writes on failure keep doing
  *   so until NeDB is retired.
  * - Do not start a unit of work inside another one.

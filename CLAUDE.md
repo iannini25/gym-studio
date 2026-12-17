@@ -86,7 +86,7 @@ The workflows run in this order:
 
 ### How the API tests work
 
-There are two kinds, both run by the same Vitest command, with their coverage merged by c8:
+There are three kinds, all run by the same Vitest command, with their coverage merged by c8:
 - **`test/integration/` (black-box):** each file starts the real API as a child process (`node --import tsx src/server.ts`) on a free port against its own temp `DATA_DIR`, and talks HTTP only. These tests never import from `src/`. They are the **parity baseline for 6.1–6.3** and must keep passing unchanged while persistence is replaced. Put any behavior reachable over HTTP here.
 - **`test/unit/` (in-process):** these import `src/` directly. They hold pure-logic tests (for example `membership.test.ts`) and tests that need internals. `test/helpers/in-process.ts` starts `src/server.ts` inside the worker and exposes the live repositories the routes use (`repos`), the default tenant's context (`ctx`), and the NeDB adapter's raw datastores (`stores`), so a test can:
   - inject a failure by making a repository method fail: `failWhen(repos.members, 'findById', predicate)` or `failNthCall(...)`,
@@ -94,6 +94,7 @@ There are two kinds, both run by the same Vitest command, with their coverage me
   - run the lifecycle timer with `runLifecycleTick()`.
 
   A worker can import `server.ts` only once, so use one in-process server per file. A unit test that needs persistence without a server creates its own adapter and registers it (see `test/unit/data-setup.test.ts`).
+- **`test/contract/` (repository contract suite):** `repository-contract.ts` tests every guarantee the ports promise, through the ports only, and each adapter has a small file that runs it (`memory.test.ts`, `nedb.test.ts`) with a factory for an empty store and two flags: whether the adapter rolls back a failed unit of work and whether it holds more than one tenant. It covers round trips of whole seed records, copies, unique keys, all-or-nothing batches, the concurrency guarantees (class capacity, one booking or waitlist entry per member and class, one cancellation claim, one pass consumption, one access-pass key), unit-of-work ordering and rollback, and tenant isolation. A new repository method needs contract tests here, and an adapter is done only when the suite passes on it.
 
 Helpers and rules:
 - `test/helpers/setup.ts` runs first in every worker: it points `DATA_DIR` at a throwaway directory and clears API env vars. **Tests must never touch `database/data/`.** Starting the server opens the datastores in `DATA_DIR`, so a test must never set `DATA_DIR` to a real path.
@@ -119,10 +120,11 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
 - **Persistence layout (6.1):**
   - `application/persistence.ts` holds the ports: the record types, one repository interface per collection, the `UnitOfWork`, and the registry (`repositories()`, `unitOfWork()`, `getPersistence()`). Routes, services, and jobs import only this.
   - `application/tenancy.ts` holds `TenantContext` and `DEFAULT_TENANT_ID`. Routes get the request's context from `tenantContext(req)` (`auth.ts`); jobs use `systemContext(...)`.
+  - `infrastructure/persistence/memory/index.ts` is the in-memory adapter (6.2): multi-tenant, with transactions (a failed unit of work is undone through an undo journal). Only tests use it today; it proves the ports do not depend on one database.
   - `infrastructure/persistence/nedb/index.ts` is the NeDB adapter: the datastores, unique indexes, and repository implementations. It holds only the default tenant and refuses any other, and it keeps NeDB's `_id` out of records. Its unit of work serializes but cannot roll back, so multi-record writes keep their compensating steps until 6.2.
   - `server.ts` is the composition root: it creates the adapter and registers it with `setPersistence()` before startup.
   - `application/data-setup.ts` runs startup preparation, the admin bootstrap, seeding, and the demo reset, all through the ports.
-- **To add a collection:** add its record type and repository interface to `application/persistence.ts`, implement it with its datastore and indexes in the NeDB adapter, and add it to `Repositories`. Add only methods a caller uses (every adapter method must be covered). If it holds member data, also handle it in the demo reset (`application/data-setup.ts`), member deletion (`routes/members.ts`), and the admin export (`routes/support.ts`). After 6.3, it must also go into tenant export, tenant deletion, and the isolation suite.
+- **To add a collection:** add its record type and repository interface to `application/persistence.ts`, implement it in every adapter (NeDB: datastore and indexes; in-memory: a table with its unique fields), add it to `Repositories`, and add its guarantees to the contract suite. Add only methods a caller uses (every adapter method must be covered). If it holds member data, also handle it in the demo reset (`application/data-setup.ts`), member deletion (`routes/members.ts`), and the admin export (`routes/support.ts`). After 6.3, it must also go into tenant export, tenant deletion, and the isolation suite.
 - Seed data lives in `database/seeds/<profile>/*.json`: `dev/` (small, one member per lifecycle state) and `demo/` (the full set, used by the tests and when `SEED_PROFILE` is unset). `application/data-setup.ts` reads the folder through `getSeedProfile()`. Tests count the demo seed, so changing `demo/` means updating them. `database/data/**/*.db` is generated runtime state (`npm start` uses `database/data/<profile>/`): never treat it as seed data and never commit it.
 
 ### API (`api/src`)
