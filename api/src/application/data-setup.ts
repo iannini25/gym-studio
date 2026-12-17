@@ -62,7 +62,7 @@ export async function initializeData(): Promise<void> {
 
   const memberCount = await members.count(ctx);
   if (memberCount === 0) {
-    console.log(`📦 Database is empty. Seeding initial documents from database/seeds/${getSeedProfile()}/...`);
+    console.log(`📦 Database is empty. Seeding it from database/seeds/${getSeedProfile()}/...`);
     await unitOfWork().run(ctx, (repos) => seedDefaultData(ctx, repos));
   } else {
     console.log(`✅ Loaded existing database: ${memberCount} members found in ${persistence.location}`);
@@ -77,7 +77,7 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
     const membersList: Member[] = JSON.parse(fs.readFileSync(membersSeedPath, 'utf-8'));
     await repos.members.deleteAll(ctx);
     await repos.members.insertMany(ctx, membersList);
-    console.log(`🌱 Seeded ${membersList.length} members into document store.`);
+    console.log(`🌱 Seeded ${membersList.length} members.`);
   }
 
   if (fs.existsSync(studioSeedPath)) {
@@ -89,22 +89,22 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
     await repos.facilityAssets.deleteAll(ctx);
     if (studioData.facilityAssets && studioData.facilityAssets.length > 0) {
       await repos.facilityAssets.insertMany(ctx, studioData.facilityAssets);
-      console.log(`🌱 Seeded ${studioData.facilityAssets.length} facility assets into document store.`);
+      console.log(`🌱 Seeded ${studioData.facilityAssets.length} facility assets.`);
     }
 
     await repos.maintenanceTickets.deleteAll(ctx);
     if (studioData.maintenanceTickets && studioData.maintenanceTickets.length > 0) {
       await repos.maintenanceTickets.insertMany(ctx, studioData.maintenanceTickets);
-      console.log(`🌱 Seeded ${studioData.maintenanceTickets.length} maintenance tickets into document store.`);
+      console.log(`🌱 Seeded ${studioData.maintenanceTickets.length} maintenance tickets.`);
     }
 
     await repos.classes.deleteAll(ctx);
     if (studioData.classes && studioData.classes.length > 0) {
       await repos.classes.insertMany(ctx, studioData.classes);
-      console.log(`🌱 Seeded ${studioData.classes.length} classes into document store.`);
+      console.log(`🌱 Seeded ${studioData.classes.length} classes.`);
     }
 
-    console.log(`🌱 Seeded studio details into document store.`);
+    console.log(`🌱 Seeded studio details.`);
   }
 }
 

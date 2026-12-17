@@ -1,17 +1,12 @@
-# Gym Studio Document Database
+# Seed data
 
-> This folder describes the current single-studio scaffold, which uses NeDB. The target is one shared, multi-tenant PostgreSQL database behind repository ports (Phase 6 milestones 6.1–6.3), with migrations owned by the PostgreSQL adapter. `seeds/` will become demo-tenant templates in milestone 6.5. See [the solution architecture](../docs/solution-architecture.md) §5.1, §7.4, §7.5.
+The database is PostgreSQL (milestone 6.2). Its schema is owned by the PostgreSQL adapter's versioned migrations, in `api/src/infrastructure/persistence/postgres/migrations.ts`; nothing in this folder defines it. See [the solution architecture](../docs/solution-architecture.md) §5.1, §7.4, §7.5.
 
-This folder stores the database data, initial seeds, and configurations for the open-source document database engine.
+This folder holds only the seed documents:
 
-## Document Database Architecture
-- **Engine**: Open-Source Document Database (`@seald-io/nedb` persistent disk store) with seamless optional MongoDB / MongoDB Atlas connectivity via `MONGODB_URI`.
-- **Format**: JSON Document format (schema-flexible, nested documents, arrays of subdocuments).
-- **Collections**:
-  - `members`: Gym members with nested emergency contact, membership tier, validity period, and check-in history.
-  - `studio`: Studio details, amenities, certified trainer roster, announcements, and guidelines.
-  - `classes`: Studio class schedules with real-time capacity and reservation tracking.
+- `seeds/dev/`: a small set, one member per lifecycle state.
+- `seeds/demo/`: the full set. The tests use it, and it is the default when `SEED_PROFILE` is unset.
 
-## Directories
-- `data/`: Active persistent database files generated and queried by the API. `npm start` keeps one folder per seed profile (`data/dev/`, `data/demo/`); running the API by hand without `DATA_DIR` uses `data/` itself.
-- `seeds/dev/`, `seeds/demo/`: Initial documents (`members.json`, `studio.json`) used for seeding an empty database and for a reset. `SEED_PROFILE` picks the folder (default `demo`).
+Each has `members.json` and `studio.json` (the studio profile, with its classes, facility assets, and maintenance tickets). On startup, the API loads the profile named by `SEED_PROFILE` into an empty database through the repository ports, and a demo reset loads it again. Milestone 6.5 turns these into demo-tenant templates.
+
+`data/` held the NeDB files of the retired storage (before 6.2). The API no longer reads it, and `.gitignore` still keeps any leftover `.db` files out of git; delete the folder when you no longer need them.

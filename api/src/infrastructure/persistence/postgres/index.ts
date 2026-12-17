@@ -8,6 +8,10 @@
 //   PostgreSQL re-checks after taking the row lock, so concurrent requests cannot both succeed.
 // - A unit of work is a transaction. Units of work for one tenant are serialized by a transaction-level
 //   advisory lock, so they never interleave, even across API processes.
+// - The repositories find the current transaction through AsyncLocalStorage: a unit of work passes the
+//   same repository objects to its work, and any repository call made inside the work joins the
+//   transaction instead of waiting for it on another connection.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
 import type {
   AccessPassRecord,
@@ -53,8 +57,16 @@ export interface PostgresOptions {
   maxConnections?: number;
 }
 
-/** Anything that runs a query: the pool (each query commits on its own) or a transaction's client. */
-type Queryable = Pick<pg.Pool, 'query'>;
+/** Runs a query: on the current transaction's connection, or on the pool (each query commits on its own). */
+interface Queryable {
+  query<R extends pg.QueryResultRow = any>(sql: string, params?: unknown[]): Promise<pg.QueryResult<R>>;
+}
+
+/** The unit of work in progress in the current async context. */
+interface Transaction {
+  client: pg.PoolClient;
+  tenantId: string;
+}
 
 // Keys of the transaction-level advisory locks (first half of the two-key form; the second is a hash).
 const MIGRATION_LOCK = 61_001;
@@ -363,11 +375,15 @@ function orientationRequestRepository(db: Queryable, tenant: TenantOf): Orientat
   };
 }
 
-/** The repositories over `db`. With `boundTenant` (inside a unit of work), they serve only that tenant. */
-function createRepositories(db: Queryable, boundTenant?: string): Repositories {
+/** The repositories. Inside a unit of work they use its transaction and serve only its tenant. */
+function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Transaction>): Repositories {
+  const db: Queryable = {
+    query: (sql, params) => (transactions.getStore()?.client ?? pool).query(sql, params)
+  };
   const tenant: TenantOf = (ctx) => {
-    if (boundTenant !== undefined && ctx.tenantId !== boundTenant) {
-      throw new Error(`This unit of work belongs to tenant ${boundTenant}; tenant ${ctx.tenantId} cannot use it`);
+    const transaction = transactions.getStore();
+    if (transaction && ctx.tenantId !== transaction.tenantId) {
+      throw new Error(`This unit of work belongs to tenant ${transaction.tenantId}; tenant ${ctx.tenantId} cannot use it`);
     }
     return ctx.tenantId;
   };
@@ -405,13 +421,18 @@ async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClient) => 
   }
 }
 
-function transactionalUnitOfWork(pool: pg.Pool): UnitOfWork {
+function transactionalUnitOfWork(pool: pg.Pool, transactions: AsyncLocalStorage<Transaction>, repositories: Repositories): UnitOfWork {
   return {
-    run: (ctx, work) => inTransaction(pool, async (client) => {
-      // Held until the transaction ends: the tenant's next unit of work waits here.
-      await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [UNIT_OF_WORK_LOCK, ctx.tenantId]);
-      return work(createRepositories(client, ctx.tenantId));
-    })
+    async run(ctx, work) {
+      // It would wait for its own lock forever.
+      if (transactions.getStore()) throw new Error('A unit of work cannot start inside another one');
+      return inTransaction(pool, async (client) => {
+        // Held until the transaction ends: the tenant's next unit of work waits here. The schema is part
+        // of the key, so deployments (or tests) sharing a database with different schemas do not wait.
+        await client.query("SELECT pg_advisory_xact_lock($1, hashtext(current_schema() || ':' || $2))", [UNIT_OF_WORK_LOCK, ctx.tenantId]);
+        return transactions.run({ client, tenantId: ctx.tenantId }, () => work(repositories));
+      });
+    }
   };
 }
 
@@ -454,13 +475,15 @@ export function createPostgresPersistence({ connectionString, schema, maxConnect
     console.error('PostgreSQL connection lost:', error.message);
   });
 
+  const transactions = new AsyncLocalStorage<Transaction>();
+  const repositories = createRepositories(pool, transactions);
   return {
     name: 'PostgreSQL',
     description: 'PostgreSQL database',
     // Never the password.
     location: `postgresql://${url.host}${url.pathname} (schema ${schema})`,
-    repositories: createRepositories(pool),
-    unitOfWork: transactionalUnitOfWork(pool),
+    repositories,
+    unitOfWork: transactionalUnitOfWork(pool, transactions, repositories),
     init: () => migrate(pool, schema),
     close: () => pool.end()
   };

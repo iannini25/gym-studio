@@ -46,9 +46,7 @@ if (!url) {
 
   describe('repository contract: PostgreSQL adapter', () => {
     repositoryContract({
-      create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() }),
-      rollsBack: true,
-      multiTenant: true
+      create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() })
     });
   });
 
@@ -99,6 +97,32 @@ if (!url) {
       const tables = await admin<{ table_name: string }>(
         'SELECT table_name FROM information_schema.tables WHERE table_schema = $1', [schema]);
       expect(tables).toEqual([{ table_name: 'class_bookings' }]);
+      await persistence.close();
+    });
+
+    it('lets repository calls inside a unit of work join its transaction', async () => {
+      const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
+      await persistence.init();
+      const { members } = persistence.repositories;
+      await expect(persistence.unitOfWork.run(ctx, async (tx) => {
+        expect(tx).toBe(persistence.repositories);
+        await members.insert(ctx, { id: 'MEM-JOINED' } as never);
+        // Visible inside the transaction...
+        expect(await members.findById(ctx, 'MEM-JOINED')).toEqual({ id: 'MEM-JOINED' });
+        throw new Error('work failed');
+      })).rejects.toThrow('work failed');
+      // ...and rolled back with it.
+      expect(await members.count(ctx)).toBe(0);
+      await persistence.close();
+    });
+
+    it('records when the signed license was imported', async () => {
+      const schema = newSchema();
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      await persistence.repositories.license.saveSignedLicense({ signature: 'sig' }, '2026-12-15T00:00:00.000Z');
+      const [row] = await admin<{ imported_at: Date }>(`SELECT imported_at FROM ${schema}.deployment_settings WHERE key = 'signed-license'`);
+      expect(row.imported_at.toISOString()).toBe('2026-12-15T00:00:00.000Z');
       await persistence.close();
     });
 

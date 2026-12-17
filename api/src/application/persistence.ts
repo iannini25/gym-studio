@@ -3,8 +3,8 @@
 // (server.ts) chooses one and registers it with setPersistence().
 //
 // Rules for every port:
-// - Domain types only. No driver types, query objects, cursors, or driver-specific fields (such as NeDB's
-//   `_id`) cross the boundary in either direction.
+// - Domain types only. No driver types, query objects, SQL, cursors, or driver-specific fields cross the
+//   boundary in either direction.
 // - Tenant-owned repositories take a TenantContext first and see only that tenant's records.
 //   LicenseRepository is the one deployment-wide store; it belongs to the retired licensing model and is
 //   removed in milestone 6.6.
@@ -284,10 +284,9 @@ export interface Repositories {
  *
  * - Units of work for the same tenant never interleave: each one sees the effects of those before it.
  * - The repositories passed to `work` serve only the tenant of `ctx`.
- * - Atomicity: an adapter with transactions (in-memory and PostgreSQL) commits all of the work or none
- *   of it, including writes to the deployment-wide LicenseRepository. The NeDB adapter cannot roll back, so callers that undo partial writes on failure keep doing
- *   so until NeDB is retired.
- * - Do not start a unit of work inside another one.
+ * - Atomicity: every adapter commits all of the work or none of it, including writes to the
+ *   deployment-wide LicenseRepository. Work that fails must rethrow, so the adapter rolls back.
+ * - A unit of work started inside another one is rejected.
  */
 export interface UnitOfWork {
   run<T>(ctx: TenantContext, work: (repos: Repositories) => Promise<T>): Promise<T>;

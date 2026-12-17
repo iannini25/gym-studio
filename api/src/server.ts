@@ -1,11 +1,9 @@
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import 'dotenv/config';
 import { initializeData } from './application/data-setup.js';
-import { getPersistence, setPersistence } from './application/persistence.js';
-import { createNedbPersistence } from './infrastructure/persistence/nedb/index.js';
+import { getPersistence, setPersistence, type Persistence } from './application/persistence.js';
+import { createPostgresPersistence } from './infrastructure/persistence/postgres/index.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
@@ -22,12 +20,16 @@ import { processMembershipLifecycle } from './membershipLifecycle.js';
 
 // Composition root: this module chooses the persistence adapter and registers it before startup.
 // Routes, services, and jobs reach storage only through the ports in application/persistence.ts.
-function createPersistence() {
-  // The real data folder is the local-development default. Tests always set DATA_DIR
-  // (test/helpers/setup.ts), so they can never open or rewrite it.
+function createPersistence(): Persistence {
+  const connectionString = process.env.DATABASE_URL?.trim();
+  if (!connectionString) {
+    throw new Error('Set DATABASE_URL to the PostgreSQL database the API uses (see api/.env.example)');
+  }
+  // `public` is the deployment default. Tests always set DATABASE_SCHEMA to a throwaway schema
+  // (test/helpers/), so they never share or touch a real one.
   /* c8 ignore next */
-  const dataDir = path.resolve(process.env.DATA_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../database/data'));
-  return createNedbPersistence({ dataDir });
+  const schema = process.env.DATABASE_SCHEMA?.trim() || 'public';
+  return createPostgresPersistence({ connectionString, schema });
 }
 
 const app = express();
@@ -83,7 +85,7 @@ app.use((_req, res) => {
 // Initialize Database & Start Server
 async function startServer() {
   try {
-    console.log('🚀 Initializing Document Database...');
+    console.log('🚀 Connecting to PostgreSQL...');
     setPersistence(createPersistence());
     await initializeData();
     await processMembershipLifecycle();

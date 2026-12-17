@@ -263,12 +263,11 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
     }
 
     const release = releaseMemberCapacity;
-    // The account, member, and enrollment are written together. NeDB cannot roll back a unit of work,
-    // so a failure removes whatever was already written.
+    // The account, member, and enrollment are written in one transaction: a failure stores none of them.
+    // The member-capacity reservation is not part of it, so it is released here either way.
     const userId = await unitOfWork().run(ctx, async (repos) => {
-      let createdUserId = '';
       try {
-        createdUserId = await createMemberAccount(ctx, repos.users, normalizedEmail, password, memberId);
+        const createdUserId = await createMemberAccount(ctx, repos.users, normalizedEmail, password, memberId);
         await repos.members.insert(ctx, member);
         release();
         await repos.enrollments.insert(ctx, {
@@ -310,9 +309,6 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
         return createdUserId;
       } catch (error) {
         release();
-        await repos.members.delete(ctx, memberId);
-        await repos.enrollments.delete(ctx, id);
-        if (createdUserId) await repos.users.delete(ctx, createdUserId);
         throw error;
       }
     });

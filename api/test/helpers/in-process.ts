@@ -1,5 +1,5 @@
-// Starts the real API (src/server.ts) inside the current Vitest worker, against the worker's throwaway
-// data directory (created by test/helpers/setup.ts). Unit tests use it to reach code that black-box HTTP
+// Starts the real API (src/server.ts) inside the current Vitest worker, against the file's throwaway
+// PostgreSQL schema (chosen by test/helpers/setup.ts). Unit tests use it to reach code that black-box HTTP
 // cannot: they share the live module instances with the server, so they can make a repository fail
 // (vi.spyOn on the live repository the routes use: a failing adapter), create records directly, and
 // trigger the background lifecycle job.
@@ -8,18 +8,20 @@
 import { vi, type MockInstance } from 'vitest';
 import type { Repositories } from '../../src/application/persistence.js';
 import type { TenantContext } from '../../src/application/tenancy.js';
-import type { NedbPersistence } from '../../src/infrastructure/persistence/nedb/index.js';
+import { runSql } from './database.js';
 import { ADMIN, freePort } from './server.js';
 
 export interface InProcessServer {
   baseUrl: string;
-  dataDir: string;
   /** The live repositories the routes use. Spy on their methods to inject failures. */
   repos: Repositories;
   /** The default tenant's context, for reading and writing test data through the repositories. */
   ctx: TenantContext;
-  /** The NeDB adapter's raw datastores, only for states the repositories cannot express. */
-  stores: NedbPersistence['stores'];
+  /**
+   * Runs SQL in the server's schema, only for states the repositories cannot express (such as setting a
+   * class's spotsLeft). Records are in each table's `data` JSONB column.
+   */
+  sql(text: string, params?: unknown[]): Promise<Record<string, unknown>[]>;
   /** Runs the callback that server.ts schedules every 60 s for membership lifecycle reconciliation. */
   runLifecycleTick(): void;
 }
@@ -32,8 +34,8 @@ export function startInProcessServer(): Promise<InProcessServer> {
 }
 
 async function start(): Promise<InProcessServer> {
-  const dataDir = process.env.DATA_DIR;
-  if (!dataDir) throw new Error('test/helpers/setup.ts did not set DATA_DIR');
+  const schema = process.env.DATABASE_SCHEMA;
+  if (!schema) throw new Error('test/helpers/setup.ts did not set DATABASE_SCHEMA');
   const port = await freePort();
   Object.assign(process.env, { PORT: String(port), ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password });
 
@@ -49,13 +51,11 @@ async function start(): Promise<InProcessServer> {
 
   const { getPersistence } = await import('../../src/application/persistence.js');
   const { systemContext } = await import('../../src/application/tenancy.js');
-  const persistence = getPersistence() as NedbPersistence;
   return {
     baseUrl,
-    dataDir,
-    repos: persistence.repositories,
+    repos: getPersistence().repositories,
     ctx: systemContext('test'),
-    stores: persistence.stores,
+    sql: (text, params = []) => runSql(schema, text, params),
     runLifecycleTick: () => tick()
   };
 }

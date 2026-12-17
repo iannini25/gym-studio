@@ -68,4 +68,8 @@ describe('startup', () => {
   it('refuses to start with an incomplete admin bootstrap configuration', async () => {
     await expect(startServer({ ADMIN_PASSWORD: '' })).rejects.toThrow(/API exited during startup[\s\S]*Set both ADMIN_EMAIL and ADMIN_PASSWORD/);
   });
+
+  it('refuses to start without a database', async () => {
+    await expect(startServer({ DATABASE_URL: ' ' })).rejects.toThrow(/API exited during startup[\s\S]*Set DATABASE_URL to the PostgreSQL database/);
+  });
 });

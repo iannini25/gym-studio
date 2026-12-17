@@ -95,7 +95,7 @@ describe('diagnostics', () => {
     expect(response.body.data).toMatchObject({
       applicationVersion: '1.0.0',
       runtime: 'test',
-      storage: 'NeDB',
+      storage: 'PostgreSQL',
       license: { status: 'active', sku: 'STARTER' },
       configuration: { licenseVerificationConfigured: false, bootstrapAdminConfigured: true }
     });

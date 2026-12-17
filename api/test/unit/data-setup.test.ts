@@ -1,28 +1,23 @@
 import fs from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as setup from '../../src/application/data-setup.js';
 import { setPersistence, type Repositories } from '../../src/application/persistence.js';
 import { systemContext } from '../../src/application/tenancy.js';
-import { createNedbPersistence } from '../../src/infrastructure/persistence/nedb/index.js';
+import { createMemoryPersistence } from '../../src/infrastructure/persistence/memory/index.js';
 import { silenceConsole } from '../helpers/in-process.js';
 
-// Data setup runs through the persistence ports; this file wires them to its own NeDB data directory.
+// Data setup runs through the persistence ports, so this file wires it to the in-memory adapter (the
+// application-level tests' adapter, docs/solution-architecture.md §16); the startup path on PostgreSQL is
+// covered by every server the other tests start.
 let repos: Repositories;
-let dataDir: string;
 const ctx = systemContext('test');
 const realReadFileSync = fs.readFileSync;
 
 beforeAll(async () => {
   silenceConsole();
-  // Inside the run's temporary root, which scripts/vitest.mjs removes after all workers exit.
-  const baseDir = await mkdtemp(path.join(process.env.GYM_API_TEST_TMP ?? tmpdir(), 'db-'));
-  // A directory that does not exist yet: the adapter must create it.
-  dataDir = path.join(baseDir, 'nested', 'data');
   for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
-  const persistence = createNedbPersistence({ dataDir });
+  const persistence = createMemoryPersistence();
   setPersistence(persistence);
   repos = persistence.repositories;
 });
@@ -46,10 +41,6 @@ function withSeedFiles(files: Record<string, unknown>): void {
 }
 
 describe('initializeData', () => {
-  it('runs on a data directory the adapter created', () => {
-    expect(fs.existsSync(dataDir)).toBe(true);
-  });
-
   it('seeds an empty database and skips the admin bootstrap when no admin is configured', async () => {
     await setup.initializeData();
     expect(await repos.members.count(ctx)).toBe(7);

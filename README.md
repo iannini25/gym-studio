@@ -1,12 +1,11 @@
 # Gym Studio Membership Management Platform
 
-Full-stack gym management platform with a React + TypeScript SPA, RESTful API, and an open-source document database.
+Full-stack gym management platform with a React + TypeScript SPA, a RESTful API, and PostgreSQL.
 
 ```
 ├── ui/              # React + TypeScript SPA (Vite, Lucide icons, glassmorphism theme)
 ├── api/             # Express + TypeScript backend REST API
-└── database/        # NeDB runtime data and seed documents
-    ├── data/        # Persistent database files (members.db, studio.db, classes.db)
+└── database/        # Seed documents
     └── seeds/       # Seed documents per profile: dev/ and demo/ (members.json, studio.json)
 ```
 
@@ -14,7 +13,7 @@ Full-stack gym management platform with a React + TypeScript SPA, RESTful API, a
 
 ## ⚡ Quick Start
 
-Run the UI, the API and the data store with one command from the repo root (needs Node 22+; on the first run it installs the `api/` and `ui/` dependencies):
+Run the UI, the API and the database with one command from the repo root (needs Node 22+, and Docker for the database unless you set `DATABASE_URL`; on the first run it installs the `api/` and `ui/` dependencies):
 
 | Command | What runs |
 | --- | --- |
@@ -26,19 +25,19 @@ Run the UI, the API and the data store with one command from the repo root (need
 
 The same flags work without npm's `--`: `.\run -demo` (Windows) or `./run.sh -demo` (macOS, Linux, Git Bash). `npm start -- -help` lists them.
 
-- **Local:** UI at `http://localhost:5173`, API at `http://localhost:5000/api`. Data lives in `database/data/<profile>/`. Press Ctrl+C to stop both.
-- **Docker** (`compose.local.yaml`; needs Docker Desktop or Docker Engine with Compose): UI at `http://localhost:8080`, API behind it at `/api`. Data lives in a volume per profile (`gym-studio-dev_data`, `gym-studio-demo_data`). Run one profile at a time; both use port 8080.
+- **Local:** UI at `http://localhost:5173`, API at `http://localhost:5000/api`. Data lives in PostgreSQL, one schema per profile (`dev`, `demo`): in `DATABASE_URL` if you set it (shell or `api/.env`), otherwise in a PostgreSQL container the command starts (`gym-studio-postgres`, port 55432, data in the Docker volume of the same name). Press Ctrl+C to stop; the container stops too and keeps its data.
+- **Docker** (`compose.local.yaml`; needs Docker Desktop or Docker Engine with Compose): UI at `http://localhost:8080`, API behind it at `/api`, PostgreSQL in its own container. Data lives in a volume per profile (`gym-studio-dev_pgdata`, `gym-studio-demo_pgdata`). Run one profile at a time; both use port 8080.
 - **Sign in** as `admin@studio.test` / `local-admin-password`, unless `ADMIN_EMAIL`/`ADMIN_PASSWORD` are set in your shell or `api/.env`.
 
-**Seed profiles** (`database/seeds/<profile>/`, picked with `SEED_PROFILE`; the API seeds an empty store and `POST /api/seed/reset` reseeds from the same profile):
+**Seed profiles** (`database/seeds/<profile>/`, picked with `SEED_PROFILE`; the API seeds an empty database and `POST /api/seed/reset` reseeds from the same profile):
 - `dev`: a small, predictable set. "DEV LOCAL STUDIO", 3 classes, 2 assets, 1 ticket, and 7 members (`*@dev.test`), each in a different state: active, expiring soon, expired, frozen, pending payment, suspended, and cancellation requested.
 - `demo`: the full sales-demo studio and members. This is also what the API uses when `SEED_PROFILE` is unset, and what the tests use.
 
 ### Running the API and UI by hand
-Configure `api/.env` first. For a new database, set both `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 12 characters) to bootstrap the first administrator. Existing administrator passwords are not overwritten on restart.
+Configure `api/.env` first (see `api/.env.example`). Set `DATABASE_URL` to a PostgreSQL database (and optionally `DATABASE_SCHEMA`, default `public`); the API creates its tables on startup. For a new database, set both `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 12 characters) to bootstrap the first administrator. Existing administrator passwords are not overwritten on restart.
 
 ```bash
-cd api && npm install && npm run dev     # http://localhost:5000, data in database/data/
+cd api && npm install && npm run dev     # http://localhost:5000
 cd ui && npm install && npm run dev      # in a second terminal: http://localhost:5173
 ```
 
@@ -56,18 +55,18 @@ As of 2026-12-14 the product is being turned into a **vendor-operated multi-tena
 - all tenants share one PostgreSQL database behind loosely coupled repository interfaces;
 - the sales team can create unlimited, expiring demo studios.
 
-See [Pillar 8](product%20requirement/08_saas_platform_multitenancy.md), the [roadmap](product%20requirement/07_iterative_implementation_roadmap.md) (Phase 6 milestones 6.0–6.6), and [PROGRESS.md](PROGRESS.md). **The running code is still the single-studio NeDB version described below.**
+See [Pillar 8](product%20requirement/08_saas_platform_multitenancy.md), the [roadmap](product%20requirement/07_iterative_implementation_roadmap.md) (Phase 6 milestones 6.0–6.6), and [PROGRESS.md](PROGRESS.md). **The running code is single-studio, on PostgreSQL since milestone 6.2; multi-tenancy is milestone 6.3.**
 
 The earlier self-hosted tooling (Docker Compose installer, offline signed licenses, air-gapped bundles, NeDB backup and update helpers) is documented in [docs/phase6-customer-deployment.md](docs/phase6-customer-deployment.md). It is **superseded** and will be removed in milestone 6.6.
 
 ---
 
 ## 🗄️ Database Architecture
-- **Engine**: Open-Source Document Database (`@seald-io/nedb`) providing full MongoDB-compatible document storage without requiring Docker or an external daemon installed.
-- **Storage**: Persistent collection files stored in `database/data/` (`members.db`, `studio.db`, `classes.db`, `enrollments.db`).
-- **Initial Seeds**: Tracked in `database/seeds/dev/` and `database/seeds/demo/` (`members.json`, `studio.json`), chosen by `SEED_PROFILE` (default `demo`).
+- **Engine**: PostgreSQL (17 in the local containers), reached only through repository ports; the PostgreSQL adapter and its versioned migrations are in `api/src/infrastructure/persistence/postgres/`. The API applies pending migrations on startup.
+- **Configuration**: `DATABASE_URL` (required) and `DATABASE_SCHEMA` (default `public`).
+- **Initial Seeds**: Tracked in `database/seeds/dev/` and `database/seeds/demo/` (`members.json`, `studio.json`), chosen by `SEED_PROFILE` (default `demo`), loaded into an empty database.
 
-> The database section and running code describe the current single-studio scaffold. The target is one shared, multi-tenant PostgreSQL database accessed only through repository ports, with row-level security for tenant isolation (Phase 6 milestones 6.1–6.3). See [docs/solution-architecture.md](docs/solution-architecture.md).
+> The target is one shared, multi-tenant PostgreSQL database with row-level security for tenant isolation (Phase 6 milestone 6.3). See [docs/solution-architecture.md](docs/solution-architecture.md).
 
 ---
 

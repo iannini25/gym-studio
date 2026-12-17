@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the whole app locally with one command: API, UI and the NeDB data store.
+// Runs the whole app locally with one command: API, UI and the PostgreSQL database.
 //
 //   npm start                     dev seed, local processes (API watch + Vite)
 //   npm start -- -demo            demo seed, local processes
@@ -7,11 +7,14 @@
 //   npm start -- -docker -demo    demo seed, everything in Docker
 //   add -reset                    wipe that profile's data first, so it reseeds
 //
-// Each seed profile keeps its own data: database/data/<profile>/ locally, and a Docker volume per
-// profile in Docker. The API seeds an empty store from database/seeds/<profile>/ (SEED_PROFILE).
-// This is a local-development tool, not a deployment: it never touches database/data/*.db.
+// Each seed profile keeps its own data. Locally: a schema per profile (dev, demo) in DATABASE_URL, or,
+// when that is unset, in a PostgreSQL container this script starts (gym-studio-postgres, data in the
+// Docker volume of the same name; stopped again on exit). In Docker: a database volume per profile.
+// The API seeds an empty store from database/seeds/<profile>/ (SEED_PROFILE).
+// This is a local-development tool, not a deployment.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +27,8 @@ const LOCAL_ADMIN = { ADMIN_EMAIL: 'admin@studio.test', ADMIN_PASSWORD: 'local-a
 const API_PORT = 5000;
 const UI_PORT = 5173;
 const DOCKER_UI_PORT = 8080;
+// The local PostgreSQL container, used when DATABASE_URL is not set.
+const LOCAL_DB = { container: 'gym-studio-postgres', volume: 'gym-studio-postgres', port: 55432, user: 'gym', password: 'gym', database: 'gym' };
 
 const USAGE = `Usage: npm start -- [-dev | -demo] [-docker] [-reset]
 
@@ -33,7 +38,8 @@ const USAGE = `Usage: npm start -- [-dev | -demo] [-docker] [-reset]
   -reset    Delete this profile's data first, so it is reseeded on start
   -help     Show this help
 
-Local:  UI http://localhost:${UI_PORT}, API http://localhost:${API_PORT}/api, data in database/data/<profile>/
+Local:  UI http://localhost:${UI_PORT}, API http://localhost:${API_PORT}/api, data in schema <profile> of
+        DATABASE_URL, or of a local PostgreSQL container (needs Docker) when DATABASE_URL is unset
 Docker: UI http://localhost:${DOCKER_UI_PORT} (API behind it at /api), data in a Docker volume per profile`;
 
 // `npm start -demo` (no `--`) keeps the flag for npm itself, which passes it on only as
@@ -184,8 +190,55 @@ function killTree(child) {
   }
 }
 
+// ── Local PostgreSQL ─────────────────────────────────────────────────────────────────────────
+
+/** Starts (or reuses) the local PostgreSQL container and returns its connection URL. */
+async function startLocalDatabase() {
+  const docker = findDocker();
+  if (spawnSync(docker, ['info'], { stdio: 'ignore' }).status !== 0) {
+    fail('DATABASE_URL is not set and the Docker engine is not running. Start Docker Desktop, or set DATABASE_URL (shell or api/.env) to a PostgreSQL database.');
+  }
+  const state = spawnSync(docker, ['inspect', '--format', '{{.State.Running}}', LOCAL_DB.container], { encoding: 'utf8' });
+  if (state.status !== 0) {
+    await requireFreePorts([[LOCAL_DB.port, 'PostgreSQL']]);
+    log(`Starting PostgreSQL in Docker (container ${LOCAL_DB.container}, data in volume ${LOCAL_DB.volume})...`);
+    const created = spawnSync(docker, [
+      'run', '--detach', '--name', LOCAL_DB.container,
+      '--env', `POSTGRES_USER=${LOCAL_DB.user}`, '--env', `POSTGRES_PASSWORD=${LOCAL_DB.password}`, '--env', `POSTGRES_DB=${LOCAL_DB.database}`,
+      '--volume', `${LOCAL_DB.volume}:/var/lib/postgresql/data`,
+      '--publish', `127.0.0.1:${LOCAL_DB.port}:5432`,
+      'postgres:17-alpine'
+    ], { stdio: 'inherit' });
+    if (created.status !== 0) fail('Could not start the PostgreSQL container.');
+  } else if (state.stdout.trim() !== 'true') {
+    log(`Starting PostgreSQL in Docker (container ${LOCAL_DB.container})...`);
+    if (spawnSync(docker, ['start', LOCAL_DB.container], { stdio: 'ignore' }).status !== 0) fail('Could not start the PostgreSQL container.');
+  }
+  // The image first runs a temporary server on a socket only; TCP answers once it is ready for use.
+  const deadline = Date.now() + 60_000;
+  while (spawnSync(docker, ['exec', LOCAL_DB.container, 'pg_isready', '--host', '127.0.0.1', '--username', LOCAL_DB.user], { stdio: 'ignore' }).status !== 0) {
+    if (Date.now() > deadline) fail('PostgreSQL did not become ready within 60 seconds.');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return {
+    url: `postgresql://${LOCAL_DB.user}:${LOCAL_DB.password}@127.0.0.1:${LOCAL_DB.port}/${LOCAL_DB.database}`,
+    stop: () => spawnSync(docker, ['stop', LOCAL_DB.container], { stdio: 'ignore' })
+  };
+}
+
+/** Removes a profile's schema, so the API seeds it again. */
+async function dropSchema(url, schema) {
+  const pg = createRequire(path.join(root, 'api', 'package.json'))('pg');
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+  } finally {
+    await client.end();
+  }
+}
+
 async function runLocal({ profile, reset }) {
-  const dataDir = path.join(root, 'database', 'data', profile);
   const fileEnv = readApiEnvFile();
   const effective = (key) => process.env[key] ?? fileEnv[key];
 
@@ -193,22 +246,28 @@ async function runLocal({ profile, reset }) {
   await requireFreePorts([[apiPort, 'API'], [UI_PORT, 'UI']]);
   ensureDependencies();
 
-  if (reset && fs.existsSync(dataDir)) {
-    log(`Deleting ${path.relative(root, dataDir)} so the ${profile} seed is loaded again...`);
-    fs.rmSync(dataDir, { recursive: true, force: true });
+  const configuredUrl = effective('DATABASE_URL');
+  const database = configuredUrl ? { url: configuredUrl, stop: () => {} } : await startLocalDatabase();
+  const schema = effective('DATABASE_SCHEMA') || profile;
+  if (!/^[a-z_][a-z0-9_]{0,62}$/.test(schema)) fail(`DATABASE_SCHEMA must be a plain lower-case name, not "${schema}".`);
+  const where = configuredUrl ? `schema ${schema} of DATABASE_URL` : `schema ${schema} in container ${LOCAL_DB.container}`;
+  if (reset) {
+    log(`Dropping ${where} so the ${profile} seed is loaded again...`);
+    await dropSchema(database.url, schema);
   }
 
   const usingLocalAdmin = !effective('ADMIN_EMAIL') && !effective('ADMIN_PASSWORD');
   const apiEnv = {
     ...baseEnv,
     SEED_PROFILE: profile,
-    DATA_DIR: dataDir,
+    DATABASE_URL: database.url,
+    DATABASE_SCHEMA: schema,
     ...(usingLocalAdmin ? LOCAL_ADMIN : {})
   };
   const color = process.stdout.isTTY ? { FORCE_COLOR: '1' } : {};
   const uiEnv = { ...baseEnv, ...color, VITE_API_URL: `http://localhost:${apiPort}/api` };
 
-  log(`Starting the API and UI with the ${profile} seed (data: ${path.relative(root, dataDir)})...`);
+  log(`Starting the API and UI with the ${profile} seed (data: ${where})...`);
   const children = [
     { name: 'api', prefix: '\x1b[35m[api]\x1b[0m', child: npm(['run', 'dev'], path.join(root, 'api'), { env: { ...apiEnv, ...color }, detached: !isWindows }) },
     { name: 'ui', prefix: '\x1b[33m[ui] \x1b[0m', child: npm(['run', 'dev', '--', '--port', String(UI_PORT), '--strictPort'], path.join(root, 'ui'), { env: uiEnv, detached: !isWindows }) }
@@ -220,7 +279,10 @@ async function runLocal({ profile, reset }) {
     stopping = true;
     log('Stopping...');
     for (const { child } of children) killTree(child);
-    setTimeout(() => process.exit(code), 500);
+    setTimeout(() => {
+      database.stop();
+      process.exit(code);
+    }, 500);
   };
 
   for (const { name, prefix, child } of children) {
@@ -249,7 +311,7 @@ async function runLocal({ profile, reset }) {
     '',
     `UI:       http://localhost:${UI_PORT}`,
     `API:      http://localhost:${apiPort}/api`,
-    `Data:     ${path.relative(root, dataDir)}${path.sep} (NeDB)`,
+    `Data:     ${where} (PostgreSQL)`,
     usingLocalAdmin ? signInLine(LOCAL_ADMIN) : 'Sign in:  ADMIN_EMAIL / ADMIN_PASSWORD from your env or api/.env',
     '',
     'Press Ctrl+C to stop.'
@@ -293,7 +355,7 @@ async function runDocker({ profile, reset }) {
   };
 
   if (reset) {
-    log(`Removing the ${project} containers and data volume so the ${profile} seed is loaded again...`);
+    log(`Removing the ${project} containers and database volume so the ${profile} seed is loaded again...`);
     run(['down', '--volumes', '--remove-orphans'], { env });
   } else {
     // Restarting the same profile is fine; anything else on the port is a conflict.
@@ -323,7 +385,7 @@ async function runDocker({ profile, reset }) {
     '',
     `UI:       http://localhost:${DOCKER_UI_PORT}`,
     `API:      http://localhost:${DOCKER_UI_PORT}/api (through the UI's nginx)`,
-    `Data:     Docker volume ${project}_data (NeDB)`,
+    `Data:     Docker volume ${project}_pgdata (PostgreSQL)`,
     signInLine(env),
     '',
     `Press Ctrl+C to stop. Remove everything: docker compose -p ${project} down --volumes`

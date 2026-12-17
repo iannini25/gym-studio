@@ -26,14 +26,13 @@ const PASSWORD = 'suite-internal-password-1';
 let server: InProcessServer;
 let repos: Repositories;
 let ctx: InProcessServer['ctx'];
-let stores: InProcessServer['stores'];
 let admin: ApiClient;
 let staff: ApiClient;
 
 beforeAll(async () => {
   silenceConsole();
   server = await startInProcessServer();
-  ({ repos, ctx, stores } = server);
+  ({ repos, ctx } = server);
   admin = await signInAdmin(server);
   staff = (await createStaff(server, admin)).client;
 });
@@ -211,7 +210,7 @@ describe('access pass verification internals', () => {
 
 describe('waitlist promotion edge cases', () => {
   async function setSpots(classId: string, spotsLeft: number): Promise<void> {
-    await stores.classes.updateAsync({ id: classId }, { $set: { spotsLeft } }, {});
+    await server.sql(`UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb($2::int)) WHERE id = $1`, [classId, spotsLeft]);
   }
 
   async function waitlist(classId: string, memberId: string): Promise<void> {
@@ -276,7 +275,7 @@ describe('waitlist promotion edge cases', () => {
 describe('class cancellation races', () => {
   it('rejects a cancellation that another request already started', async () => {
     const member = await activeMember(server, admin);
-    await stores.classes.updateAsync({ id: 'CLS-5' }, { $set: { spotsLeft: 5 } }, {});
+    await server.sql(`UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb($2::int)) WHERE id = $1`, ['CLS-5', 5]);
     await member.client.post('/api/classes/CLS-5/book');
     vi.spyOn(repos.classBookings, 'claimCancellation').mockResolvedValueOnce(false);
     const response = await member.client.post('/api/classes/CLS-5/cancel');
@@ -288,12 +287,12 @@ describe('class cancellation races', () => {
     const member = await activeMember(server, admin);
     await member.client.post('/api/classes/CLS-5/book');
     const cls = (await repos.classes.findById(ctx, 'CLS-5'))!;
-    await stores.classes.updateAsync({ id: 'CLS-5' }, { $set: { spotsLeft: cls.capacity } }, {});
+    await server.sql(`UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb($2::int)) WHERE id = $1`, ['CLS-5', cls.capacity]);
     const response = await member.client.post('/api/classes/CLS-5/cancel');
     expect(response.status).toBe(409);
     expect(response.body.error).toBe('Class capacity is already restored; contact studio staff');
 
-    await stores.classes.updateAsync({ id: 'CLS-5' }, { $set: { spotsLeft: cls.capacity - 1 } }, {});
+    await server.sql(`UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb($2::int)) WHERE id = $1`, ['CLS-5', cls.capacity - 1]);
     expect((await member.client.post('/api/classes/CLS-5/cancel')).status).toBe(200);
   });
 });
@@ -315,7 +314,7 @@ describe('studio record', () => {
     const created = await admin.put('/api/studio', { name: 'Second Studio' });
     expect(created.status, created.text).toBe(200);
     expect(created.body.data.name).toBe('Second Studio');
-    await stores.studio.removeAsync({ name: 'Second Studio' }, {});
+    await server.sql(`DELETE FROM studios WHERE data->>'name' = 'Second Studio'`);
     await setLicense(admin);
   });
 });
@@ -342,9 +341,9 @@ describe('diagnostics and facility ordering', () => {
     // Unknown severities rank after P1-P3, newest first among equals.
     expect(tickets.slice(-2).map((ticket: any) => ticket.id)).toEqual(['T-P8', 'T-P9']);
 
-    await stores.maintenanceTickets.updateAsync({}, { $set: { status: 'Open', severity: 'P9' } }, { multi: true });
+    await server.sql(`UPDATE maintenance_tickets SET data = data || '{"status": "Open", "severity": "P9"}'`);
     expect((await new ApiClient(server.baseUrl).get('/api/facility/summary')).body.data.nextEscalation.severity).toBe('P9');
-    await stores.maintenanceTickets.updateAsync({}, { $set: { status: 'Closed' } }, { multi: true });
+    await server.sql(`UPDATE maintenance_tickets SET data = data || '{"status": "Closed"}'`);
     expect((await new ApiClient(server.baseUrl).get('/api/facility/summary')).body.data.nextEscalation).toBeNull();
   });
 });

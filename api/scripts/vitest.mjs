@@ -13,8 +13,7 @@
 // the run ends. CI sets TEST_DATABASE_URL to its service container. Without Docker and without the
 // variable the other tests still run, and the PostgreSQL tests fail with instructions.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,11 +27,7 @@ const command = coverage
   ? [c8Bin, process.execPath, vitestBin, ...args.slice(1)]
   : [vitestBin, ...args];
 
-// One temporary root per run. Test workers create their data directories inside it (see
-// test/helpers/setup.ts); it is removed only after every worker has exited, because NeDB may still be
-// loading files in a worker when that worker's last test finishes.
-const testTmp = mkdtempSync(path.join(tmpdir(), 'gym-api-tests-'));
-const env = { ...process.env, GYM_API_TEST_TMP: testTmp };
+const env = { ...process.env };
 
 const POSTGRES_IMAGE = 'postgres:17-alpine';
 let postgresContainer = null;
@@ -86,7 +81,6 @@ process.on('SIGINT', waitForVitest);
 child.on('exit', (code, signal) => {
   stopPostgres();
   process.off('SIGINT', waitForVitest);
-  rmSync(testTmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   if (signal) process.kill(process.pid, signal);
   else process.exit(code ?? 1);
 });

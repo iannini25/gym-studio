@@ -9,6 +9,7 @@
 //   one tenant run one at a time. A write made outside the unit of work to a row the unit of work also
 //   wrote can be overwritten by the rollback (PostgreSQL would lock the row instead); nothing relies on it.
 // - Data lives only as long as the process.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Branding } from '../../../branding.js';
 import type {
   AccessPassRecord,
@@ -528,8 +529,11 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
 /** Runs a tenant's units of work one at a time, and undoes all of a unit of work's writes when it fails. */
 function transactionalUnitOfWork(state: MemoryState): UnitOfWork {
   const tails = new Map<string, Promise<void>>();
+  const inUnitOfWork = new AsyncLocalStorage<true>();
   return {
     async run(ctx, work) {
+      // It would wait for itself forever.
+      if (inUnitOfWork.getStore()) throw new Error('A unit of work cannot start inside another one');
       const previous = tails.get(ctx.tenantId) ?? Promise.resolve();
       let release!: () => void;
       tails.set(ctx.tenantId, new Promise<void>((resolve) => {
@@ -538,7 +542,7 @@ function transactionalUnitOfWork(state: MemoryState): UnitOfWork {
       await previous;
       const log = new UndoLog();
       try {
-        return await work(createRepositories(state, log, ctx.tenantId));
+        return await inUnitOfWork.run(true, () => work(createRepositories(state, log, ctx.tenantId)));
       } catch (error) {
         log.rollback();
         throw error;
