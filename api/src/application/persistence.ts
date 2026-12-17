@@ -285,7 +285,7 @@ export interface Repositories {
  * - Units of work for the same tenant never interleave: each one sees the effects of those before it.
  * - The repositories passed to `work` serve only the tenant of `ctx`.
  * - Atomicity: an adapter with transactions (in-memory and PostgreSQL) commits all of the work or none
- *   of it. The NeDB adapter cannot roll back, so callers that undo partial writes on failure keep doing
+ *   of it, including writes to the deployment-wide LicenseRepository. The NeDB adapter cannot roll back, so callers that undo partial writes on failure keep doing
  *   so until NeDB is retired.
  * - Do not start a unit of work inside another one.
  */
@@ -302,8 +302,10 @@ export interface Persistence {
   readonly location: string;
   readonly repositories: Repositories;
   readonly unitOfWork: UnitOfWork;
-  /** Prepares the store (indexes, migrations) before the API serves requests. */
+  /** Prepares the store (indexes, migrations) before the API serves requests. Safe to run again. */
   init(): Promise<void>;
+  /** Releases connections. The adapter cannot be used afterwards. */
+  close(): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------------------------------

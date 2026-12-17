@@ -417,6 +417,8 @@ export function createNedbPersistence({ dataDir }: { dataDir: string }): NedbPer
       await stores.maintenanceTickets.ensureIndexAsync({ fieldName: 'assetId' });
       await stores.orientationRequests.ensureIndexAsync({ fieldName: 'id', unique: true });
       await stores.orientationRequests.ensureIndexAsync({ fieldName: 'memberId' });
-    }
+    },
+    // NeDB writes each change to its file as it happens and holds no connections.
+    async close() {}
   };
 }
