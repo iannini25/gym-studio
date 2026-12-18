@@ -312,16 +312,28 @@ export function repositoryContract(adapter: ContractAdapter): void {
         .rejects.toThrow();
     });
 
-    it('lets exactly one concurrent request claim a cancellation, until it is released', async () => {
+    it('lets exactly one concurrent request claim a cancellation', async () => {
       await repos.classBookings.insert(ctx, booking('MEM-1', 'CLS-A'));
       const claims = await Promise.all(Array.from({ length: 6 }, () => repos.classBookings.claimCancellation(ctx, 'BKG-MEM-1-CLS-A')));
       expect(claims.filter(Boolean)).toHaveLength(1);
       expect(await repos.classBookings.findForMember(ctx, 'MEM-1', 'CLS-A')).toMatchObject({ cancellationStarted: true });
-
-      await repos.classBookings.releaseCancellation(ctx, 'BKG-MEM-1-CLS-A');
-      expect(await repos.classBookings.findForMember(ctx, 'MEM-1', 'CLS-A')).toEqual(booking('MEM-1', 'CLS-A'));
-      expect(await repos.classBookings.claimCancellation(ctx, 'BKG-MEM-1-CLS-A')).toBe(true);
       expect(await repos.classBookings.claimCancellation(ctx, 'BKG-MISSING')).toBe(false);
+    });
+
+    it('undoes a cancellation whose unit of work fails: the claim, the freed spot, and the removed booking', async () => {
+      await repos.classes.insertMany(ctx, [studioClass('CLS-A', { capacity: 5, spotsLeft: 2 })]);
+      await repos.classBookings.insert(ctx, booking('MEM-1', 'CLS-A'));
+
+      await expect(persistence.unitOfWork.run(ctx, async (tx) => {
+        expect(await tx.classBookings.claimCancellation(ctx, 'BKG-MEM-1-CLS-A')).toBe(true);
+        expect(await tx.classes.releaseSpot(ctx, 'CLS-A')).toBe(true);
+        await tx.classBookings.delete(ctx, 'BKG-MEM-1-CLS-A');
+        throw new Error('a later step failed');
+      })).rejects.toThrow('a later step failed');
+
+      expect(await repos.classBookings.findForMember(ctx, 'MEM-1', 'CLS-A')).toEqual(booking('MEM-1', 'CLS-A'));
+      expect((await repos.classes.findById(ctx, 'CLS-A'))!.spotsLeft).toBe(2);
+      expect(await repos.classBookings.claimCancellation(ctx, 'BKG-MEM-1-CLS-A')).toBe(true);
     });
   });
 

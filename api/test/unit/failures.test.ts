@@ -41,6 +41,10 @@ async function spotsLeft(classId: string): Promise<number> {
   return (await repos.classes.findById(ctx, classId))!.spotsLeft;
 }
 
+async function bookingCount(memberId: string): Promise<number> {
+  return (await repos.classBookings.listForMember(ctx, memberId)).length;
+}
+
 describe('access-pass signing key creation', () => {
   it('fails the pass request when the key cannot be stored and no other request stored one', async () => {
     failWhen(repos.settings, 'insertAccessPassKey');
@@ -197,10 +201,6 @@ describe('middleware failures', () => {
 });
 
 describe('class booking rollback', () => {
-  async function bookingCount(memberId: string): Promise<number> {
-    return (await repos.classBookings.listForMember(ctx, memberId)).length;
-  }
-
   it('fails cleanly when the booking cannot be stored', async () => {
     const booker = await activeMember(server, admin);
     const before = await spotsLeft('CLS-3');
@@ -228,20 +228,18 @@ describe('class booking rollback', () => {
     expect(await bookingCount(booker.memberId)).toBe(0);
   });
 
-  it('still answers 500 and logs when the rollback itself fails', async () => {
+  it('is undone by its unit of work alone, without compensating writes', async () => {
     const booker = await activeMember(server, admin);
+    const before = await spotsLeft('CLS-3');
     failNthCall(repos.classes, 'findById', 2);
-    failWhen(repos.classes, 'releaseSpot');
-    failWhen(repos.classBookings, 'delete');
+    const releaseSpot = vi.spyOn(repos.classes, 'releaseSpot');
+    const deleteBooking = vi.spyOn(repos.classBookings, 'delete');
     expect((await booker.client.post('/api/classes/CLS-3/book')).status).toBe(500);
-    expect(console.error).toHaveBeenCalledWith('Failed to restore class capacity after reservation error', expect.any(Error));
-    expect(console.error).toHaveBeenCalledWith('Failed to remove incomplete class reservation', expect.any(Error));
+    expect(releaseSpot).not.toHaveBeenCalled();
+    expect(deleteBooking).not.toHaveBeenCalled();
     vi.restoreAllMocks();
-    // Put the data back the way a successful rollback would have.
-    for (const booking of await repos.classBookings.listForMember(ctx, booker.memberId)) {
-      await repos.classBookings.delete(ctx, booking.id);
-    }
-    expect(await repos.classes.releaseSpot(ctx, 'CLS-3')).toBe(true);
+    expect(await spotsLeft('CLS-3')).toBe(before);
+    expect(await bookingCount(booker.memberId)).toBe(0);
   });
 });
 
@@ -250,11 +248,50 @@ describe('class cancellation rollback', () => {
     const booker = await activeMember(server, admin);
     expect((await booker.client.post('/api/classes/CLS-3/book')).status).toBe(200);
     const booked = await spotsLeft('CLS-3');
+    const reserveSpot = vi.spyOn(repos.classes, 'reserveSpot');
     failWhen(repos.classBookings, 'delete');
     expect((await booker.client.post('/api/classes/CLS-3/cancel')).status).toBe(500);
+    // The transaction gives the spot back, not a compensating reservation.
+    expect(reserveSpot).not.toHaveBeenCalled();
     vi.restoreAllMocks();
     expect(await spotsLeft('CLS-3')).toBe(booked);
     expect((await booker.client.post('/api/classes/CLS-3/cancel')).status).toBe(200);
+  });
+
+  it('keeps the booking, the spot, and the waitlist when promoting the next member fails', async () => {
+    const [booker, waiting] = await Promise.all([activeMember(server, admin), activeMember(server, admin)]);
+    await server.sql(`UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb(1)) WHERE id = $1`, ['CLS-2']);
+    expect((await booker.client.post('/api/classes/CLS-2/book')).status).toBe(200);
+    expect((await waiting.client.post('/api/classes/CLS-2/waitlist')).status).toBe(200);
+
+    failWhen(repos.classWaitlist, 'markPromoted');
+    expect((await booker.client.post('/api/classes/CLS-2/cancel')).status).toBe(500);
+    vi.restoreAllMocks();
+
+    expect(await spotsLeft('CLS-2')).toBe(0);
+    expect(await bookingCount(booker.memberId)).toBe(1);
+    expect(await bookingCount(waiting.memberId)).toBe(0);
+    expect((await repos.classWaitlist.findForMember(ctx, waiting.memberId, 'CLS-2'))!.status).toBe('waiting');
+
+    const cancelled = await booker.client.post('/api/classes/CLS-2/cancel');
+    expect(cancelled.body.data.promotedMemberId).toBe(waiting.memberId);
+  });
+});
+
+describe('class waitlist rollback', () => {
+  it('keeps the member on the waitlist when the others cannot be renumbered', async () => {
+    const [booker, first, second] = await Promise.all([activeMember(server, admin), activeMember(server, admin), activeMember(server, admin)]);
+    await server.sql(`UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb(1)) WHERE id = $1`, ['CLS-4']);
+    expect((await booker.client.post('/api/classes/CLS-4/book')).status).toBe(200);
+    expect((await first.client.post('/api/classes/CLS-4/waitlist')).status).toBe(200);
+    expect((await second.client.post('/api/classes/CLS-4/waitlist')).body.data.position).toBe(2);
+
+    failWhen(repos.classWaitlist, 'setPosition');
+    expect((await first.client.delete('/api/classes/CLS-4/waitlist')).status).toBe(500);
+    vi.restoreAllMocks();
+
+    expect((await repos.classWaitlist.findForMember(ctx, first.memberId, 'CLS-4'))!.status).toBe('waiting');
+    expect((await repos.classWaitlist.findForMember(ctx, second.memberId, 'CLS-4'))!.position).toBe(2);
   });
 });
 
