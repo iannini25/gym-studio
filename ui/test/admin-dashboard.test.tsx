@@ -114,9 +114,7 @@ describe('member table', () => {
     expect(payment.value).toBe('ALL');
   });
 
-  // KNOWN DEFECT (recorded in PROGRESS.md): the separator between phone and ID is mis-encoded
-  // ("â€¢" instead of "•"). `it.fails` passes while the defect exists; when fixed, make it a plain `it`.
-  it.fails('KNOWN DEFECT: separates the phone number and member ID with a bullet', () => {
+  it('separates the phone number and member ID with a bullet', () => {
     renderDashboard();
     expect(within(row('Anna Active')).getByText(/555-1111/).textContent).toBe('555-1111 • M-ANNA');
   });

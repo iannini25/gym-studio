@@ -384,7 +384,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <span className="member-name">{member.name}</span>
                           <span className="member-email">{member.email}</span>
                           <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block' }}>
-                            {member.phone} â€¢ <span style={{ fontFamily: 'var(--font-mono)' }}>{member.id}</span>
+                            {member.phone} • <span style={{ fontFamily: 'var(--font-mono)' }}>{member.id}</span>
                           </span>
                           {member.duplicateReview?.status === 'review_required' && (
                             <div style={{ marginTop: '0.35rem' }}>
