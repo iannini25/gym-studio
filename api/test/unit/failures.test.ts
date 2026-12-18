@@ -194,7 +194,7 @@ describe('middleware failures', () => {
   });
 
   it('logs a failed background lifecycle run without crashing', async () => {
-    failWhen(repos.members, 'list');
+    failWhen(repos.tenants, 'list');
     server.runLifecycleTick();
     await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith('Failed to process scheduled membership lifecycle changes', expect.any(Error)));
   });

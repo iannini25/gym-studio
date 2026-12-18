@@ -7,9 +7,10 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { systemContext } from '../../src/application/tenancy.js';
+import { DEFAULT_TENANT_ID, systemContext } from '../../src/application/tenancy.js';
 import { MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
 import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
+import { dropSchemas } from '../helpers/database.js';
 import { repositoryContract } from './repository-contract.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -41,7 +42,8 @@ if (!url) {
   });
 } else {
   afterAll(async () => {
-    if (schemas.length > 0) await admin(`DROP SCHEMA IF EXISTS ${schemas.join(', ')} CASCADE`);
+    // One schema per statement: one drop of every schema would lock all their objects at once (see dropSchemas).
+    await dropSchemas(schemas);
   });
 
   describe('repository contract: PostgreSQL adapter', () => {
@@ -100,10 +102,34 @@ if (!url) {
       await persistence.close();
     });
 
+    it('gives the rows of a version 1 database a tenant before linking them to it', async () => {
+      const schema = newSchema();
+      const otherTenant = '00000000-0000-4000-8000-0000000000b2';
+      await admin(`CREATE SCHEMA ${schema}; SET search_path TO ${schema}; ${MIGRATIONS[0].sql}
+        CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+        INSERT INTO schema_migrations (version, name) VALUES (1, 'initial schema');
+        INSERT INTO members (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '{"id": "MEM-1"}');
+        INSERT INTO studios (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '{"name": "Studio"}');
+        INSERT INTO tenant_settings (tenant_id, key, value) VALUES ('${otherTenant}', 'branding', '{}');`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+
+      const tenants = await persistence.repositories.tenants.list();
+      expect(tenants.sort((a, b) => a.slug.localeCompare(b.slug))).toEqual([
+        { id: DEFAULT_TENANT_ID, slug: 'studio', name: 'Default studio', status: 'active', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) },
+        { id: otherTenant, slug: 'tenant-000000000000400080000000000000b2', name: `Tenant ${otherTenant}`, status: 'active', createdAt: expect.any(String) }
+      ]);
+      expect(await persistence.repositories.members.findById(ctx, 'MEM-1')).toEqual({ id: 'MEM-1' });
+      await expect(admin(`INSERT INTO ${schema}.members (tenant_id, data) VALUES ('00000000-0000-4000-8000-0000000000ff', '{"id": "MEM-2"}')`))
+        .rejects.toThrow(/foreign key/);
+      await persistence.close();
+    });
+
     it('lets repository calls inside a unit of work join its transaction', async () => {
       const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
       await persistence.init();
-      const { members } = persistence.repositories;
+      const { members, tenants } = persistence.repositories;
+      await tenants.insert({ id: ctx.tenantId, slug: 'studio', name: 'Studio', status: 'active', createdAt: '2026-12-01T10:00:00.000Z' });
       await expect(persistence.unitOfWork.run(ctx, async (tx) => {
         expect(tx).toBe(persistence.repositories);
         await members.insert(ctx, { id: 'MEM-JOINED' } as never);

@@ -12,8 +12,8 @@ export interface Migration {
 }
 
 // 0001: one table per collection (docs/solution-architecture.md §7.5).
-// - Every tenant-owned table starts with tenant_id. Milestone 6.3 adds the tenants table, the foreign
-//   keys to it, and row-level security.
+// - Every tenant-owned table starts with tenant_id. Migration 2 adds the tenants table and the foreign
+//   keys to it.
 // - `data` holds the whole domain record as JSONB, exactly as the ports pass it. The columns that keys,
 //   constraints, and lookups need are generated from it, so the record is the one source of truth.
 // - Unique keys are per tenant: they all lead with tenant_id.
@@ -144,6 +144,41 @@ CREATE TABLE orientation_requests (
 CREATE INDEX orientation_requests_member_idx ON orientation_requests (tenant_id, member_id);
 `;
 
+// 0002: the tenants table (milestone 6.3). A platform table: not tenant-owned, metadata only.
+// - Every tenant-owned table gets a foreign key to it, so no row can belong to a tenant that does not exist.
+// - Rows written before this migration belong to tenants that were never recorded (in practice only the
+//   default tenant, 00000000-0000-4000-8000-000000000001); each of them gets a tenant row first.
+// The table list is the set of tenant-owned tables at version 2; it must not change.
+const TENANT_OWNED_AT_V2 = [
+  'members', 'studios', 'classes', 'class_bookings', 'class_waitlist', 'enrollments', 'tenant_users',
+  'tenant_sessions', 'tenant_settings', 'access_passes', 'facility_assets', 'maintenance_tickets', 'orientation_requests'
+];
+const TENANTS = `
+CREATE TABLE tenants (
+  data jsonb NOT NULL,
+  id uuid GENERATED ALWAYS AS ((data->>'id')::uuid) STORED,
+  slug text GENERATED ALWAYS AS (data->>'slug') STORED NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (slug)
+);
+
+INSERT INTO tenants (data)
+SELECT jsonb_build_object(
+  'id', tenant_id::text,
+  'slug', CASE WHEN tenant_id = '00000000-0000-4000-8000-000000000001' THEN 'studio'
+               ELSE 'tenant-' || replace(tenant_id::text, '-', '') END,
+  'name', CASE WHEN tenant_id = '00000000-0000-4000-8000-000000000001' THEN 'Default studio'
+               ELSE 'Tenant ' || tenant_id::text END,
+  'status', 'active',
+  'createdAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+)
+FROM (${TENANT_OWNED_AT_V2.map((table) => `SELECT tenant_id FROM ${table}`).join(' UNION ')}) AS existing;
+
+${TENANT_OWNED_AT_V2.map((table) =>
+  `ALTER TABLE ${table} ADD CONSTRAINT ${table}_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants (id);`).join('\n')}
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
-  { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA }
+  { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
+  { version: 2, name: 'tenants', sql: TENANTS }
 ];

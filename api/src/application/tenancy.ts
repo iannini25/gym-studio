@@ -3,8 +3,12 @@
 // tenant scope. It is built from the server session, or for anonymous requests from the public route,
 // never from a request body or query string.
 //
-// Milestone 6.1: one default tenant exists. Milestone 6.3 adds the tenants table and resolves the
-// tenant from the session or the public URL slug (/api/public/t/{slug}/...).
+// Milestone 6.3: tenants are stored (TenantRepository) and background jobs run once per tenant. HTTP
+// requests still act for the default tenant until the tenant is resolved from the session or the public
+// URL slug (/api/public/t/{slug}/...).
+
+/** Pillar 8 Epic 8.3. */
+export type TenantStatus = 'active' | 'suspended' | 'offboarding' | 'deleted';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -20,8 +24,10 @@ export interface TenantContext {
   readonly actor: Actor;
 }
 
-/** The single tenant that holds all of today's data. Milestone 6.3 makes it the first real tenant. */
+/** The first tenant: it holds the data of the single-studio app that predates tenancy. */
 export const DEFAULT_TENANT_ID = '00000000-0000-4000-8000-000000000001';
+export const DEFAULT_TENANT_SLUG = 'studio';
+export const DEFAULT_TENANT_NAME = 'Default studio';
 
 export function userContext(user: { id: string; role: UserRole }): TenantContext {
   return { tenantId: DEFAULT_TENANT_ID, actor: { kind: 'user', userId: user.id, role: user.role } };
@@ -31,7 +37,7 @@ export function anonymousContext(): TenantContext {
   return { tenantId: DEFAULT_TENANT_ID, actor: { kind: 'anonymous' } };
 }
 
-/** For background jobs and startup tasks. In 6.3, jobs run once per tenant with that tenant's context. */
-export function systemContext(process: string): TenantContext {
-  return { tenantId: DEFAULT_TENANT_ID, actor: { kind: 'system', process } };
+/** For background jobs and startup tasks. Jobs run once per tenant, with that tenant's context. */
+export function systemContext(process: string, tenantId = DEFAULT_TENANT_ID): TenantContext {
+  return { tenantId, actor: { kind: 'system', process } };
 }

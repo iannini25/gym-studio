@@ -26,6 +26,11 @@ describe('tenant contexts', () => {
     expect(anonymousContext()).toEqual({ tenantId: DEFAULT_TENANT_ID, actor: { kind: 'anonymous' } });
     expect(ctx).toEqual({ tenantId: DEFAULT_TENANT_ID, actor: { kind: 'system', process: 'test' } });
   });
+
+  it('scope a job to the tenant it runs for', () => {
+    const tenantId = '00000000-0000-4000-8000-0000000000b2';
+    expect(systemContext('job', tenantId)).toEqual({ tenantId, actor: { kind: 'system', process: 'job' } });
+  });
 });
 
 describe('a registered adapter', () => {

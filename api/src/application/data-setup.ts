@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { hashPassword } from '../auth.js';
 import type { Member, StudioDetails } from '../types.js';
 import { getPersistence, unitOfWork, type Repositories } from './persistence.js';
-import { systemContext, type TenantContext } from './tenancy.js';
+import { DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, systemContext, type TenantContext } from './tenancy.js';
 
 const SEEDS_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds');
 
@@ -28,12 +28,32 @@ function seedPath(file: string): string {
   return path.join(SEEDS_ROOT, getSeedProfile(), file);
 }
 
-/** Prepares the store, bootstraps the first admin, and seeds an empty database. Runs at startup. */
+/**
+ * Creates the default tenant, which holds the single studio's data, unless it exists. Another API process
+ * starting at the same time may create it first; then its insert fails and the tenant is there.
+ */
+async function ensureDefaultTenant({ tenants }: Repositories): Promise<void> {
+  if (await tenants.findById(DEFAULT_TENANT_ID)) return;
+  try {
+    await tenants.insert({
+      id: DEFAULT_TENANT_ID,
+      slug: DEFAULT_TENANT_SLUG,
+      name: DEFAULT_TENANT_NAME,
+      status: 'active',
+      createdAt: new Date().toISOString()
+    });
+  } catch (error) {
+    if (!await tenants.findById(DEFAULT_TENANT_ID)) throw error;
+  }
+}
+
+/** Prepares the store, creates the default tenant, bootstraps the first admin, and seeds an empty database. Runs at startup. */
 export async function initializeData(): Promise<void> {
   // Fail at startup, not at the first reset, when SEED_PROFILE is wrong.
   getSeedProfile();
   const persistence = getPersistence();
   await persistence.init();
+  await ensureDefaultTenant(persistence.repositories);
   const ctx = systemContext('startup');
   const { users, members } = persistence.repositories;
 

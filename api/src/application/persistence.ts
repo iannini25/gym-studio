@@ -5,8 +5,10 @@
 // Rules for every port:
 // - Domain types only. No driver types, query objects, SQL, cursors, or driver-specific fields cross the
 //   boundary in either direction.
-// - Tenant-owned repositories take a TenantContext first and see only that tenant's records.
-//   LicenseRepository is the one deployment-wide store; it belongs to the retired licensing model and is
+// - Tenant-owned repositories take a TenantContext first and see only that tenant's records. A tenant's
+//   records can be written only once the tenant exists (TenantRepository).
+// - Platform repositories take no TenantContext and hold platform metadata, never member data:
+//   TenantRepository. LicenseRepository is a deployment-wide store of the retired licensing model and is
 //   removed in milestone 6.6.
 // - Records are values: changing a record a repository returned, or one a caller passed in, never changes
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
@@ -24,7 +26,7 @@ import type {
   StudioClass,
   StudioDetails
 } from '../types.js';
-import type { TenantContext, UserRole } from './tenancy.js';
+import type { TenantContext, TenantStatus, UserRole } from './tenancy.js';
 
 // ---------------------------------------------------------------------------------------------------
 // Records that only the API stores (the shared API/UI types are in types.ts)
@@ -77,6 +79,16 @@ export interface EnrollmentRecord {
   [field: string]: unknown;
 }
 
+/** A customer of the platform: one studio business. Platform metadata only (Pillar 8 §4). */
+export interface TenantRecord {
+  id: string;
+  /** Unique, URL-safe name used in public addresses (/t/{slug}). */
+  slug: string;
+  name: string;
+  status: TenantStatus;
+  createdAt: string;
+}
+
 /** The key that makes a member's booking, or waitlist entry, unique per class. */
 export function reservationKey(memberId: string, classId: string): string {
   return `${memberId}:${classId}`;
@@ -84,6 +96,14 @@ export function reservationKey(memberId: string, classId: string): string {
 
 // ---------------------------------------------------------------------------------------------------
 // Repositories
+
+/** Platform repository: every tenant's metadata. Reachable only from platform and system use cases. */
+export interface TenantRepository {
+  list(): Promise<TenantRecord[]>;
+  findById(id: string): Promise<TenantRecord | null>;
+  /** Rejects a tenant whose id or slug is taken. */
+  insert(tenant: TenantRecord): Promise<void>;
+}
 
 export interface MemberRepository {
   list(ctx: TenantContext): Promise<Member[]>;
@@ -262,6 +282,7 @@ export interface OrientationRequestRepository {
 }
 
 export interface Repositories {
+  tenants: TenantRepository;
   members: MemberRepository;
   studio: StudioRepository;
   classes: ClassRepository;
