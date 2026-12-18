@@ -132,9 +132,11 @@ export interface ClassBookingRepository {
   /** Rejects a second booking with the same bookingKey. */
   insert(ctx: TenantContext, booking: ClassBooking): Promise<void>;
   delete(ctx: TenantContext, id: string): Promise<void>;
-  /** Atomically marks the booking as being cancelled. False when another request already claimed it, or there is no such booking. */
+  /**
+   * Atomically marks the booking as being cancelled. False when another request already claimed it, or there
+   * is no such booking. A claim made in a unit of work that fails is undone with it.
+   */
   claimCancellation(ctx: TenantContext, id: string): Promise<boolean>;
-  releaseCancellation(ctx: TenantContext, id: string): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 

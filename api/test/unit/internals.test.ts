@@ -257,18 +257,14 @@ describe('waitlist promotion edge cases', () => {
     await setSpots('CLS-5', 1);
     await booker.client.post('/api/classes/CLS-5/book');
     await waitlist('CLS-5', waiting.memberId);
-    const original = repos.classes.findById.bind(repos.classes);
-    let calls = 0;
-    vi.spyOn(repos.classes, 'findById').mockImplementation(async (context, id) => {
-      const found = await original(context, id);
-      calls += 1;
-      // The third lookup is the promotion's own capacity check.
-      return calls === 3 ? { ...found!, spotsLeft: 0 } : found;
-    });
+    // The cancellation's only spot reservation is the promotion's own.
+    vi.spyOn(repos.classes, 'reserveSpot').mockResolvedValueOnce(false);
     const cancelled = await booker.client.post('/api/classes/CLS-5/cancel');
+    expect(cancelled.status).toBe(200);
     expect(cancelled.body.data.promotedMemberId).toBeNull();
     vi.restoreAllMocks();
     expect((await repos.classWaitlist.findForMember(ctx, waiting.memberId, 'CLS-5'))!.status).toBe('waiting');
+    expect(await repos.classBookings.findForMember(ctx, waiting.memberId, 'CLS-5')).toBeNull();
   });
 });
 

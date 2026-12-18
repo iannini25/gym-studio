@@ -184,9 +184,6 @@ function classBookingRepository(db: Queryable, tenant: TenantOf): ClassBookingRe
       `UPDATE class_bookings SET data = jsonb_set(data, '{cancellationStarted}', 'true')
        WHERE tenant_id = $1 AND id = $2 AND data @> '{"cancellationStarted": false}'`,
       [tenant(ctx), id]),
-    async releaseCancellation(ctx, id) {
-      await db.query(sql.merge, [tenant(ctx), id, json({ cancellationStarted: false })]);
-    },
     async deleteAll(ctx) { await db.query(sql.deleteAll, [tenant(ctx)]); }
   };
 }

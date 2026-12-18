@@ -313,9 +313,6 @@ function classBookingRepository(tables: TablesFor, journal: Journal): ClassBooki
     async claimCancellation(ctx, id) {
       return t(ctx).update(id, (booking) => (booking.cancellationStarted ? null : { ...booking, cancellationStarted: true }), journal);
     },
-    async releaseCancellation(ctx, id) {
-      t(ctx).update(id, (booking) => ({ ...booking, cancellationStarted: false }), journal);
-    },
     async deleteAll(ctx) { t(ctx).deleteWhere(() => true, journal); }
   };
 }
