@@ -2,7 +2,8 @@
 // and it continuously proves that business logic does not depend on one database: it passes the same
 // repository contract suite as every other adapter (api/test/contract/).
 //
-// - It holds any number of tenants, each in its own set of tables, so it can prove tenant isolation.
+// - It holds any number of tenants, each in its own set of tables, so it can prove tenant isolation. As
+//   with a foreign key, a tenant's tables accept writes only while the tenant exists.
 // - Records are copied on the way in and out, as a database would: changing a record a caller holds never
 //   changes what is stored.
 // - A unit of work is a transaction: when its work fails, every write it made is undone. Units of work for
@@ -30,6 +31,8 @@ import type {
   SessionRecord,
   SessionRepository,
   StudioRepository,
+  TenantRecord,
+  TenantRepository,
   TenantSettingsRepository,
   UnitOfWork,
   UserAccount,
@@ -101,10 +104,12 @@ type Unique<T> = readonly [field: string, valueOf: (row: T) => unknown];
 class Table<T extends object> {
   private readonly rows = new Map<string, T>();
 
+  /** With `refusal`, the table is empty and refuses every write with that reason. */
   constructor(
     private readonly label: string,
     private readonly keyName: string,
-    private readonly uniques: ReadonlyArray<Unique<T>> = []
+    private readonly uniques: ReadonlyArray<Unique<T>> = [],
+    private readonly refusal?: string
   ) {}
 
   all(): T[] {
@@ -117,6 +122,10 @@ class Table<T extends object> {
 
   findOne(match: (row: T) => boolean): T | null {
     return this.find(match)[0] ?? null;
+  }
+
+  has(key: string): boolean {
+    return this.rows.has(key);
   }
 
   get(key: string): T | null {
@@ -168,6 +177,7 @@ class Table<T extends object> {
   }
 
   private put(key: string, row: T, journal: Journal): void {
+    if (this.refusal !== undefined) throw new Error(`Cannot store the ${this.label}: ${this.refusal}`);
     for (const [field, valueOf] of this.uniques) {
       const value = valueOf(row);
       for (const [otherKey, other] of this.rows) {
@@ -192,34 +202,38 @@ interface Setting {
   importedAt?: string;
 }
 
-function tenantTables() {
+/** A tenant's tables. With `refusal`, they are empty and refuse writes (the tenant does not exist). */
+function tenantTables(refusal?: string) {
   return {
-    members: new Table<Member>('member', 'id'),
-    studio: new Table<StudioDetails>('studio', 'key'),
-    classes: new Table<StudioClass>('class', 'id'),
-    classBookings: new Table<ClassBooking>('class booking', 'id', [['bookingKey', (row) => row.bookingKey]]),
-    classWaitlist: new Table<ClassWaitlistEntry>('waitlist entry', 'id', [['waitlistKey', (row) => row.waitlistKey]]),
-    enrollments: new Table<EnrollmentRecord>('enrollment', 'id', [['memberId', (row) => row.memberId]]),
-    users: new Table<UserAccount>('user', 'id', [['email', (row) => row.email]]),
-    sessions: new Table<SessionRecord>('session', 'tokenHash'),
-    settings: new Table<Setting>('setting', 'key'),
-    accessPasses: new Table<AccessPassRecord>('access pass', 'memberId'),
-    facilityAssets: new Table<FacilityAsset>('facility asset', 'id', [['tagCode', (row) => row.tagCode]]),
-    maintenanceTickets: new Table<MaintenanceTicket>('maintenance ticket', 'id'),
-    orientationRequests: new Table<OrientationRequest>('orientation request', 'id')
+    members: new Table<Member>('member', 'id', [], refusal),
+    studio: new Table<StudioDetails>('studio', 'key', [], refusal),
+    classes: new Table<StudioClass>('class', 'id', [], refusal),
+    classBookings: new Table<ClassBooking>('class booking', 'id', [['bookingKey', (row) => row.bookingKey]], refusal),
+    classWaitlist: new Table<ClassWaitlistEntry>('waitlist entry', 'id', [['waitlistKey', (row) => row.waitlistKey]], refusal),
+    enrollments: new Table<EnrollmentRecord>('enrollment', 'id', [['memberId', (row) => row.memberId]], refusal),
+    users: new Table<UserAccount>('user', 'id', [['email', (row) => row.email]], refusal),
+    sessions: new Table<SessionRecord>('session', 'tokenHash', [], refusal),
+    settings: new Table<Setting>('setting', 'key', [], refusal),
+    accessPasses: new Table<AccessPassRecord>('access pass', 'memberId', [], refusal),
+    facilityAssets: new Table<FacilityAsset>('facility asset', 'id', [['tagCode', (row) => row.tagCode]], refusal),
+    maintenanceTickets: new Table<MaintenanceTicket>('maintenance ticket', 'id', [], refusal),
+    orientationRequests: new Table<OrientationRequest>('orientation request', 'id', [], refusal)
   };
 }
 
 type TenantTables = ReturnType<typeof tenantTables>;
 
-/** Everything the adapter stores: one set of tables per tenant, plus the deployment-wide license. */
+/** Everything the adapter stores: the tenants, one set of tables per tenant, and the deployment-wide license. */
 class MemoryState {
+  readonly tenantRecords = new Table<TenantRecord>('tenant', 'id', [['slug', (row) => row.slug]]);
   private readonly tenants = new Map<string, TenantTables>();
   readonly license = new Table<Setting>('license', 'key');
   /** Numbers the studio rows, which have no id of their own. */
   studioSequence = 0;
 
+  /** The tenant's tables; while the tenant does not exist, empty tables that refuse writes. */
   tables(tenantId: string): TenantTables {
+    if (!this.tenantRecords.has(tenantId)) return tenantTables(`tenant ${tenantId} does not exist (foreign key)`);
     let tables = this.tenants.get(tenantId);
     if (!tables) {
       tables = tenantTables();
@@ -233,6 +247,14 @@ class MemoryState {
 // Repositories
 
 type TablesFor = (ctx: TenantContext) => TenantTables;
+
+function tenantRepository(table: Table<TenantRecord>, journal: Journal): TenantRepository {
+  return {
+    async list() { return table.all(); },
+    async findById(id) { return table.get(id); },
+    async insert(tenant) { table.insert(tenant.id, tenant, journal); }
+  };
+}
 
 function memberRepository(tables: TablesFor, journal: Journal): MemberRepository {
   const t = (ctx: TenantContext) => tables(ctx).members;
@@ -506,6 +528,7 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     return state.tables(ctx.tenantId);
   };
   return {
+    tenants: tenantRepository(state.tenantRecords, journal),
     members: memberRepository(tables, journal),
     studio: studioRepository(state, tables, journal),
     classes: classRepository(tables, journal),

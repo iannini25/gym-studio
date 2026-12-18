@@ -2,14 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as setup from '../../src/application/data-setup.js';
-import { setPersistence, type Repositories } from '../../src/application/persistence.js';
-import { systemContext } from '../../src/application/tenancy.js';
+import { setPersistence, type Persistence, type Repositories } from '../../src/application/persistence.js';
+import { DEFAULT_TENANT_ID, systemContext } from '../../src/application/tenancy.js';
 import { createMemoryPersistence } from '../../src/infrastructure/persistence/memory/index.js';
 import { silenceConsole } from '../helpers/in-process.js';
 
 // Data setup runs through the persistence ports, so this file wires it to the in-memory adapter (the
 // application-level tests' adapter, docs/solution-architecture.md §16); the startup path on PostgreSQL is
 // covered by every server the other tests start.
+let shared: Persistence;
 let repos: Repositories;
 const ctx = systemContext('test');
 const realReadFileSync = fs.readFileSync;
@@ -17,9 +18,9 @@ const realReadFileSync = fs.readFileSync;
 beforeAll(async () => {
   silenceConsole();
   for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
-  const persistence = createMemoryPersistence();
-  setPersistence(persistence);
-  repos = persistence.repositories;
+  shared = createMemoryPersistence();
+  setPersistence(shared);
+  repos = shared.repositories;
 });
 
 afterEach(() => {
@@ -41,8 +42,11 @@ function withSeedFiles(files: Record<string, unknown>): void {
 }
 
 describe('initializeData', () => {
-  it('seeds an empty database and skips the admin bootstrap when no admin is configured', async () => {
+  it('creates the default tenant, seeds an empty database, and skips the admin bootstrap when no admin is configured', async () => {
     await setup.initializeData();
+    expect(await repos.tenants.list()).toEqual([
+      { id: DEFAULT_TENANT_ID, slug: 'studio', name: 'Default studio', status: 'active', createdAt: expect.any(String) }
+    ]);
     expect(await repos.members.count(ctx)).toBe(7);
     expect(await repos.classes.count(ctx)).toBe(5);
     expect(await repos.users.count(ctx)).toBe(0);
@@ -80,6 +84,35 @@ describe('initializeData', () => {
     await expect(setup.initializeData()).rejects.toThrow(/unique constraint/);
     await repos.users.delete(ctx, 'U-TAKEN');
   });
+});
+
+describe('the default tenant on a new store', () => {
+  async function withNewStore(test: (store: Repositories) => Promise<void>): Promise<void> {
+    const persistence = createMemoryPersistence();
+    setPersistence(persistence);
+    try {
+      await test(persistence.repositories);
+    } finally {
+      setPersistence(shared);
+    }
+  }
+
+  it('is accepted when another API process created it first', () => withNewStore(async (store) => {
+    const insert = store.tenants.insert.bind(store.tenants);
+    vi.spyOn(store.tenants, 'insert').mockImplementationOnce(async (tenant) => {
+      await insert(tenant);
+      throw new Error('duplicate key value violates unique constraint');
+    });
+    await setup.initializeData();
+    expect(await store.tenants.list()).toHaveLength(1);
+    expect(await store.members.count(ctx)).toBe(7);
+  }));
+
+  it('stops startup when it cannot be created', () => withNewStore(async (store) => {
+    vi.spyOn(store.tenants, 'insert').mockRejectedValueOnce(new Error('database unavailable'));
+    await expect(setup.initializeData()).rejects.toThrow('database unavailable');
+    expect(await store.tenants.list()).toEqual([]);
+  }));
 });
 
 describe('seedDefaultData', () => {

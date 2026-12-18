@@ -15,6 +15,7 @@ import {
   type Persistence,
   type Repositories,
   type SessionRecord,
+  type TenantRecord,
   type UserAccount
 } from '../../src/application/persistence.js';
 import { systemContext, type TenantContext } from '../../src/application/tenancy.js';
@@ -123,6 +124,12 @@ function session(tokenHash: string, userId: string, expiresAt: string): SessionR
   return { tokenHash, csrfToken: `csrf-${tokenHash}`, userId, expiresAt };
 }
 
+function tenant(id: string, slug: string, overrides: Partial<TenantRecord> = {}): TenantRecord {
+  return { id, slug, name: `Tenant ${slug}`, status: 'active', createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
+}
+
+const TENANT_C = '00000000-0000-4000-8000-0000000000c3';
+
 function orientation(id: string, memberId: string, status: OrientationRequest['status'] = 'pending'): OrientationRequest {
   return {
     id,
@@ -146,6 +153,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
     persistence = await adapter.create();
     await persistence.init();
     repos = persistence.repositories;
+    // A tenant's records can be written only once the tenant exists.
+    await repos.tenants.insert(tenant(ctx.tenantId, 'tenant-a'));
+    await repos.tenants.insert(tenant(tenantB.tenantId, 'tenant-b'));
   });
 
   afterEach(async () => {
@@ -157,6 +167,56 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.members.insert(ctx, seedMembers[0]);
       await persistence.init();
       expect(await repos.members.list(ctx)).toEqual([seedMembers[0]]);
+    });
+  });
+
+  describe('tenants', () => {
+    it('stores, finds, and lists tenants, as copies', async () => {
+      const third = tenant(TENANT_C, 'tenant-c', { status: 'suspended' });
+      await repos.tenants.insert(third);
+      third.name = 'changed by the caller';
+      expect(await repos.tenants.findById(TENANT_C)).toEqual(tenant(TENANT_C, 'tenant-c', { status: 'suspended' }));
+      expect(await repos.tenants.findById('00000000-0000-4000-8000-0000000000ff')).toBeNull();
+      expect((await repos.tenants.list()).map((row) => row.slug).sort()).toEqual(['tenant-a', 'tenant-b', 'tenant-c']);
+    });
+
+    it('rejects a tenant whose id or slug is taken', async () => {
+      await expect(repos.tenants.insert(tenant(ctx.tenantId, 'other-slug'))).rejects.toThrow();
+      await expect(repos.tenants.insert(tenant(TENANT_C, 'tenant-a'))).rejects.toThrow();
+      expect(await repos.tenants.list()).toHaveLength(2);
+    });
+
+    it("refuses writes for a tenant that does not exist, and shows it no records", async () => {
+      const missing = { ...ctx, tenantId: TENANT_C };
+      await expect(repos.members.insert(missing, seedMembers[0])).rejects.toThrow();
+      await expect(repos.members.insertMany(missing, [seedMembers[0]])).rejects.toThrow();
+      await expect(repos.studio.insert(missing, seedStudio)).rejects.toThrow();
+      await expect(repos.classes.insertMany(missing, [studioClass('CLS-A')])).rejects.toThrow();
+      await expect(repos.classBookings.insert(missing, booking('MEM-1', 'CLS-A'))).rejects.toThrow();
+      await expect(repos.users.insert(missing, user('USR-1', 'one@example.test'))).rejects.toThrow();
+      await expect(repos.sessions.insert(missing, session('hash', 'USR-1', '2027-01-01T00:00:00.000Z'))).rejects.toThrow();
+      await expect(repos.settings.saveBranding(missing, { studioName: 'Nobody' } as any)).rejects.toThrow();
+      await expect(repos.accessPasses.issue(missing, { memberId: 'MEM-1', tokenHash: 'hash', expiresAt: '2027-01-01T00:00:00.000Z' })).rejects.toThrow();
+      await expect(repos.orientationRequests.insert(missing, orientation('ORI-1', 'MEM-1'))).rejects.toThrow();
+      expect(await repos.members.count(missing)).toBe(0);
+      expect(await repos.settings.getBranding(missing)).toBeNull();
+
+      // Once the tenant exists, its records can be written.
+      await repos.tenants.insert(tenant(TENANT_C, 'tenant-c'));
+      await repos.members.insert(missing, seedMembers[0]);
+      expect(await repos.members.count(missing)).toBe(1);
+    });
+
+    it('undoes a tenant created in a unit of work that fails, with its records', async () => {
+      const created = { ...ctx, tenantId: TENANT_C };
+      await expect(persistence.unitOfWork.run(created, async (tx) => {
+        await tx.tenants.insert(tenant(TENANT_C, 'tenant-c'));
+        await tx.members.insert(created, seedMembers[0]);
+        throw new Error('provisioning failed');
+      })).rejects.toThrow('provisioning failed');
+      expect(await repos.tenants.findById(TENANT_C)).toBeNull();
+      expect(await repos.members.count(created)).toBe(0);
+      await expect(repos.members.insert(created, seedMembers[0])).rejects.toThrow();
     });
   });
 

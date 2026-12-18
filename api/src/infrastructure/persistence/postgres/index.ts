@@ -1,8 +1,8 @@
 // PostgreSQL adapter: implements the persistence ports on PostgreSQL through node-postgres (`pg`). It and
 // its migrations are the only code that knows SQL or imports the driver.
 //
-// - Multi-tenant: every tenant-owned row carries tenant_id, and every query filters by the context's
-//   tenant. Milestone 6.3 adds row-level security as a second, independent layer.
+// - Multi-tenant: every tenant-owned row carries tenant_id, a foreign key to the tenants table, and every
+//   query filters by the context's tenant. Milestone 6.3 adds row-level security as a second layer.
 // - Each record is stored whole as JSONB; key columns are generated from it (see migrations.ts).
 // - Atomic guarantees (spots, cancellation claims, pass consumption) are single guarded UPDATEs, which
 //   PostgreSQL re-checks after taking the row lock, so concurrent requests cannot both succeed.
@@ -32,6 +32,8 @@ import type {
   SessionRecord,
   SessionRepository,
   StudioRepository,
+  TenantRecord,
+  TenantRepository,
   TenantSettingsRepository,
   UnitOfWork,
   UserAccount,
@@ -111,6 +113,14 @@ function statements(table: string) {
 }
 
 type TenantOf = (ctx: TenantContext) => string;
+
+function tenantRepository(db: Queryable): TenantRepository {
+  return {
+    list: () => records<TenantRecord>(db, 'SELECT data FROM tenants', []),
+    findById: (id) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE id = $1', [id]),
+    async insert(tenant) { await db.query('INSERT INTO tenants (data) VALUES ($1::jsonb)', [json(tenant)]); }
+  };
+}
 
 function memberRepository(db: Queryable, tenant: TenantOf): MemberRepository {
   const sql = statements('members');
@@ -385,6 +395,7 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     return ctx.tenantId;
   };
   return {
+    tenants: tenantRepository(db),
     members: memberRepository(db, tenant),
     studio: studioRepository(db, tenant),
     classes: classRepository(db, tenant),

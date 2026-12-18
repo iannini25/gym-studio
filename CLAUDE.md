@@ -12,7 +12,7 @@ A phased gym/studio membership management app: an Express + TypeScript REST API 
 - Each tenant gets a set number of staff seats.
 - Sales can create unlimited, expiring demo tenants.
 
-The earlier self-hosted, licensed model is retired. Today's code is still single-studio, behind repository ports (milestone 6.1) and on PostgreSQL (milestone 6.2); the migration is Phase 6 milestones 6.0–6.6.
+The earlier self-hosted, licensed model is retired. Today's code is behind repository ports (milestone 6.1) and on PostgreSQL (milestone 6.2). Tenants are stored, but HTTP requests still act for the one default tenant (milestone 6.3 in progress). The migration is Phase 6 milestones 6.0–6.6.
 
 Before starting new feature work, read these in order:
 1. `PROGRESS.md`: current phase status, decisions made, known gaps, and **"Next session: start here"**. Update it at the end of a working session.
@@ -113,7 +113,7 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
 
 ## Architecture: current vs. target
 
-- **The runtime database is PostgreSQL** (since milestone 6.2), single studio with one default tenant. The API needs `DATABASE_URL` (and optionally `DATABASE_SCHEMA`, default `public`) and refuses to start without it; it applies pending migrations on startup. All data access goes through repository ports, and only the PostgreSQL adapter imports the driver (`pg`). `docs/solution-architecture.md` is the **target** design (multi-tenant PostgreSQL behind repository ports) and is the active migration target.
+- **The runtime database is PostgreSQL** (since milestone 6.2). It stores tenants (`tenants` table, since 6.3 step (a)), and startup creates the default tenant (`studio`) that all HTTP requests still use. The API needs `DATABASE_URL` (and optionally `DATABASE_SCHEMA`, default `public`) and refuses to start without it; it applies pending migrations on startup. All data access goes through repository ports, and only the PostgreSQL adapter imports the driver (`pg`). `docs/solution-architecture.md` is the **target** design (multi-tenant PostgreSQL behind repository ports) and is the active migration target.
 - **Migration rules (Phase 6):**
   - Follow the milestone order: 6.0 tests → 6.1 ports → 6.2 PostgreSQL → 6.3 tenancy → 6.4 platform console and seats → 6.5 demo tenants → 6.6 ops and retirement.
   - Code written from 6.1 onward accesses data **only through repository ports**. No driver or SQL imports outside `infrastructure/persistence/<adapter>/`.
@@ -122,7 +122,8 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
   - Every tenant-scoped endpoint needs a cross-tenant isolation test (from 6.3).
 - **Persistence layout (6.1):**
   - `application/persistence.ts` holds the ports: the record types, one repository interface per collection, the `UnitOfWork`, and the registry (`repositories()`, `unitOfWork()`, `getPersistence()`). Routes, services, and jobs import only this.
-  - `application/tenancy.ts` holds `TenantContext` and `DEFAULT_TENANT_ID`. Routes get the request's context from `tenantContext(req)` (`auth.ts`); jobs use `systemContext(...)`.
+  - `application/tenancy.ts` holds `TenantContext`, `TenantStatus`, and the default tenant's id, slug, and name. Routes get the request's context from `tenantContext(req)` (`auth.ts`); jobs use `systemContext(process, tenantId)` and run once per tenant (`repositories().tenants.list()`).
+  - `TenantRepository` (`repositories().tenants`) is a **platform repository**: no `TenantContext`, tenant metadata only. A tenant's records can be written only while the tenant exists (a foreign key on PostgreSQL; the in-memory adapter refuses the write), so tests that use a new tenant insert it first.
   - `infrastructure/persistence/memory/index.ts` is the in-memory adapter (6.2): multi-tenant, with transactions (a failed unit of work is undone through an undo journal). Only tests use it (the contract suite and `data-setup.test.ts`); it proves the ports do not depend on one database.
   - `infrastructure/persistence/postgres/` is the PostgreSQL adapter (6.2, driver `pg`), the runtime store. `index.ts` holds the repositories; `migrations.ts` holds the versioned SQL migrations that `init()` applies (in one transaction, under an advisory lock, recorded in `schema_migrations`). Never edit a merged migration; add the next version. Each record is stored whole as JSONB with key columns generated from it; every tenant-owned table leads with `tenant_id` and unique keys are per tenant. Atomic guarantees are guarded `UPDATE`s; a unit of work is a transaction, serialized per tenant (and schema) by an advisory lock, and the repositories find it through `AsyncLocalStorage`, so calls inside the work join it. A unit of work started inside another is rejected. `createPostgresPersistence({ connectionString, schema })` takes the schema explicitly (plain lower-case names only).
   - `server.ts` is the composition root: it creates the PostgreSQL adapter from `DATABASE_URL`/`DATABASE_SCHEMA` and registers it with `setPersistence()` before startup.
@@ -131,7 +132,7 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
 - Seed data lives in `database/seeds/<profile>/*.json`: `dev/` (small, one member per lifecycle state) and `demo/` (the full set, used by the tests and when `SEED_PROFILE` is unset). `application/data-setup.ts` reads the folder through `getSeedProfile()`. Tests count the demo seed, so changing `demo/` means updating them. `npm start` keeps each profile in its own PostgreSQL schema (`dev`, `demo`). Leftover `database/data/**/*.db` files are retired NeDB state: never commit them.
 
 ### API (`api/src`)
-- `server.ts` mounts each router under `/api/<name>`. Route paths are relative to the mount point. On startup it also runs `processMembershipLifecycle()`, then repeats it every 60s to reconcile scheduled pauses, tier changes, and cancellations (`membership.ts` → `reconcileMemberLifecycle`).
+- `server.ts` mounts each router under `/api/<name>`. Route paths are relative to the mount point. On startup it also runs `processMembershipLifecycle()`, then repeats it every 60s, once per tenant, to reconcile scheduled pauses, tier changes, and cancellations (`membership.ts` → `reconcileMemberLifecycle`). A tenant that fails is logged and does not stop the others.
 - ESM with `NodeNext` resolution: relative imports **must** use `.js` extensions.
 - Response envelope everywhere: `{ success: true, data }` or `{ success: false, error }`.
 - `auth.ts` is the security core:
