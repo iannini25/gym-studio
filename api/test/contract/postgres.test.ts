@@ -10,6 +10,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TENANT_ID, systemContext } from '../../src/application/tenancy.js';
 import { MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
 import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
+import { dropSchemas } from '../helpers/database.js';
 import { repositoryContract } from './repository-contract.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -41,7 +42,8 @@ if (!url) {
   });
 } else {
   afterAll(async () => {
-    if (schemas.length > 0) await admin(`DROP SCHEMA IF EXISTS ${schemas.join(', ')} CASCADE`);
+    // One schema per statement: one drop of every schema would lock all their objects at once (see dropSchemas).
+    await dropSchemas(schemas);
   });
 
   describe('repository contract: PostgreSQL adapter', () => {

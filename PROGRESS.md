@@ -122,6 +122,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 
 - `npm run test:coverage` (API, launcher-started PostgreSQL): 21 files, 505 passed + 3 expected failures, **100% statements, branches, functions, and lines**. `api/test/integration/` unchanged. `npm run build` and the API test type-check pass; the UI is unchanged.
 - Without the in-memory adapter's missing-tenant check, 2 contract tests failed on it; without migration 2's foreign keys, 3 PostgreSQL tests failed (both contract tests and the upgrade test). Both were restored.
+- **CI failure, fixed in the same PR:** the first CI run failed with `out of shared memory` (raise `max_locks_per_transaction`) in the tests' schema cleanup, not in the API: `DROP SCHEMA … CASCADE` locks every object in a schema, the foreign keys added objects, and `postgres.test.ts` dropped all its schemas in one statement while other files dropped theirs. Locally the launcher's `max_connections=300` makes the lock table three times larger, so it passed. `dropSchemas` (`test/helpers/database.ts`) now drops one schema per statement, and `postgres.test.ts` uses it. Against a PostgreSQL with `max_locks_per_transaction=32` (half the default, 100 connections), the old cleanup failed the same way every time and the new one passed with 100% coverage.
 - Not run: `npm start` and the Docker stack against an existing version 1 database (the upgrade path is covered by the PostgreSQL test above).
 
 ## Scope note (2026-12-18, milestone 6.2 closed: class writes in units of work)

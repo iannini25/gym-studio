@@ -27,8 +27,14 @@ export async function runSql<T extends pg.QueryResultRow = pg.QueryResultRow>(
   }
 }
 
-/** Drops the schemas and everything in them. */
+/**
+ * Drops the schemas and everything in them, one schema per statement. A drop locks every object in the
+ * schema until it commits, and test files drop theirs at the same time, so dropping many schemas in one
+ * statement can exhaust the server's shared lock table (max_locks_per_transaction, sized by max_connections).
+ */
 export async function dropSchemas(schemas: readonly string[]): Promise<void> {
-  if (!testDatabaseUrl || schemas.length === 0) return;
-  await runSql('public', `DROP SCHEMA IF EXISTS ${schemas.join(', ')} CASCADE`);
+  if (!testDatabaseUrl) return;
+  for (const schema of schemas) {
+    await runSql('public', `DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+  }
 }
